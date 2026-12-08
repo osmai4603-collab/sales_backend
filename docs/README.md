@@ -1,0 +1,28 @@
+# فهرس التوثيق الهندسي لمشروع `sales_backend`
+
+هذا الملف هو **نقطة الدخول الرئيسية ومصدر الحقيقة لتوجيه الوثائق (Single Source of Truth Map)** في مشروع `sales_backend`.
+
+---
+
+## 1. خريطة الوثائق المعتمدة (Source of Truth)
+
+| المجال | الوثيقة المالكة (SSOT) | النطاق |
+| :--- | :--- | :--- |
+| **المعمارية العامة وعقد التكامل** | [SALES_BACKEND_ARCHITECTURE_AND_INTEGRATION_SPEC_V1.md](./SALES_BACKEND_ARCHITECTURE_AND_INTEGRATION_SPEC_V1.md) | المبادئ المعمارية، دورة O2C، والعقد الفعلي مع `accountant_integration` |
+| **حوكمة Modular Monolith وDDD** | [MODULAR_MONOLITH_AND_DDD_GOVERNANCE.md](./MODULAR_MONOLITH_AND_DDD_GOVERNANCE.md) | الضوابط التسعة، قواعد العزل في Go، ومعايير الاختبار المعماري الآلي |
+| **خريطة الوحدات والاعتماديات** | [analysis/MODULAR_MONOLITH_AND_DDD_MODULE_ANALYSIS.md](./analysis/MODULAR_MONOLITH_AND_DDD_MODULE_ANALYSIS.md) | تصنيف الوحدات الـ 14، مخطط الاعتماديات (DAG)، ومخطط تدفق الأحداث |
+| **مواصفات الوحدات التفصيلية** | [analysis/01-customers.md](./analysis/01-customers.md) – [analysis/14-security.md](./analysis/14-security.md) | حدود السياق، اللغة المشتركة، قواعد العمل (`BR-*`)، والضوابط التسعة لكل وحدة |
+| **الخطة التنفيذية الرئيسية** | [IMPLEMENTATION_PLAN_V1.md](./IMPLEMENTATION_PLAN_V1.md) | الخارطة الكلية (`P0`–`P6`) ومعايير الإنجاز العامة |
+| **خطط المراحل التفصيلية** | [plans/phase-0-contract-alignment.md](./plans/phase-0-contract-alignment.md) – [plans/phase-6-acceptance-and-readiness.md](./plans/phase-6-acceptance-and-readiness.md) | الخطوات التفصيلية، الجداول، الواجهات، ومعايير الخروج لكل مرحلة |
+| **مراجع DDD والمعمارية** | [references/DDD_AND_MODULAR_MONOLITH_REFERENCES.md](./references/DDD_AND_MODULAR_MONOLITH_REFERENCES.md) | المصادر الرسمية المعتمدة (Microsoft Learn, Spring Modulith, Go Docs) |
+
+---
+
+## 2. قاعدة منع الازدواجية (Single Source of Truth Rule)
+
+1. **تفاصيل كل وحدة** (قواعد العمل `BR-*`، الثوابت، والضوابط التسعة) تُعدّل **فقط** في ملف الوحدة المستقل داخل `docs/analysis/XX-<module>.md`.
+2. **الوثيقة الشاملة** (`MODULAR_MONOLITH_AND_DDD_MODULE_ANALYSIS.md`) تحتفظ بالملخص التنفيذي ومخططات الاعتماديات وتدفق الأحداث فقط دون تكرار نصوص الوحدات.
+3. **المجلدات التشغيلية المخططة للمراحل القادمة:**
+   - `docs/plans/`: خطط المراحل التفصيلية ومراجعات التقدم.
+   - `docs/operations/`: أدلة النشر، المراقبة، النسخ الاحتياطي، والاسترداد (المرحلة 6).
+   - `docs/reports/` و`docs/evidences/`: تقارير اختبارات المعمارية، اختبارات القبول، وأدلة التشغيل.
