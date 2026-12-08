@@ -1,5 +1,8 @@
 # التحليل الاستراتيجي والتكتيكي لوحدة `orders`
 
+> [!IMPORTANT]
+> وثيقة تصميم مستهدف. لا تفسّر أقسامها على أنها إثبات اكتمال التنفيذ؛ راجع [ARCH-010 وحالة الوحدات](MODULAR_MONOLITH_AND_DDD_MODULE_ANALYSIS.md#10-حالة-التنفيذ-الفعلية-implementation-status).
+
 > **المسار المقترح في Go:** `internal/modules/orders`  
 > **التصنيف الاستراتيجي:** Core Domain (قلب دورة المبيعات التجارية)  
 > **المعمارية الداخلية:** Hexagonal Architecture + Full Tactical DDD

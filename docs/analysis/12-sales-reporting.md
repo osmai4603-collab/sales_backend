@@ -1,5 +1,8 @@
 # التحليل الاستراتيجي والتكتيكي لوحدة `sales_reporting`
 
+> [!IMPORTANT]
+> وثيقة تصميم مستهدف. لا تفسّر أقسامها على أنها إثبات اكتمال التنفيذ؛ راجع [ARCH-010 وحالة الوحدات](MODULAR_MONOLITH_AND_DDD_MODULE_ANALYSIS.md#10-حالة-التنفيذ-الفعلية-implementation-status).
+
 > **المسار المقترح في Go:** `internal/modules/sales_reporting`  
 > **التصنيف الاستراتيجي:** Supporting / Read-Only Analytics Subdomain  
 > **المعمارية الداخلية:** CQRS-lite / Event-Driven Read Models

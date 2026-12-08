@@ -1,5 +1,8 @@
 # التحليل الاستراتيجي والتكتيكي لوحدة `customers`
 
+> [!IMPORTANT]
+> وثيقة تصميم مستهدف. لا تفسّر أقسامها على أنها إثبات اكتمال التنفيذ؛ راجع [ARCH-010 وحالة الوحدات](MODULAR_MONOLITH_AND_DDD_MODULE_ANALYSIS.md#10-حالة-التنفيذ-الفعلية-implementation-status).
+
 > **المسار المقترح في Go:** `internal/modules/customers`  
 > **التصنيف الاستراتيجي:** Supporting Subdomain  
 > **المعمارية الداخلية:** Pragmatic Layered (بدون Tactical DDD ثقيل)

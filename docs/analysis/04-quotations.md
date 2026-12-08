@@ -1,5 +1,8 @@
 # التحليل الاستراتيجي والتكتيكي لوحدة `quotations`
 
+> [!IMPORTANT]
+> وثيقة تصميم مستهدف. لا تفسّر أقسامها على أنها إثبات اكتمال التنفيذ؛ راجع [ARCH-010 وحالة الوحدات](MODULAR_MONOLITH_AND_DDD_MODULE_ANALYSIS.md#10-حالة-التنفيذ-الفعلية-implementation-status).
+
 > **المسار المقترح في Go:** `internal/modules/quotations`  
 > **التصنيف الاستراتيجي:** Core / Commercial Pre-Order Subdomain  
 > **المعمارية الداخلية:** Hexagonal Architecture + Lightweight DDD

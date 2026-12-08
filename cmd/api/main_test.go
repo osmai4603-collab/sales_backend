@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/security"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/observability"
+	"github.com/osmai4603-collab/sales_backend/internal/transport/httpapi"
 )
 
 func TestCorrelationMiddlewareLogsAuthenticatedTenantScope(t *testing.T) {
@@ -71,15 +72,16 @@ func TestCorrelationMiddlewareLogsAuthenticatedTenantScope(t *testing.T) {
 }
 
 func TestAPIWriteRoutesRejectUnauthorizedRoles(t *testing.T) {
-	source, err := os.ReadFile("main.go")
+	source, err := os.ReadFile("../../internal/transport/httpapi/routes.go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	unprotectedRoute := regexp.MustCompile(`httpServer\.HandleFunc\("(GET|POST|PATCH|PUT|DELETE) /api/v1/`)
+
+	unprotectedRoute := regexp.MustCompile(`register\("(GET|POST|PATCH|PUT|DELETE) /api/v1/`)
 	if match := unprotectedRoute.Find(source); match != nil {
 		t.Fatalf("API route bypasses authorization registrar: %s", match)
 	}
-	routeRegistration := regexp.MustCompile(`registerAPIHandler\(httpServer\.HandleFunc,\s*"(GET|POST|PATCH|PUT|DELETE) (/api/v1/[^"]+)",\s*"([^"]+)"`)
+	routeRegistration := regexp.MustCompile(`RegisterAPIHandler\(register,\s*"(GET|POST|PATCH|PUT|DELETE) (/api/v1/[^"]+)",\s*"([^"]+)"`)
 	routes := routeRegistration.FindAllSubmatch(source, -1)
 	if len(routes) == 0 {
 		t.Fatal("no authorized API routes found")
@@ -100,7 +102,7 @@ func TestAPIWriteRoutesRejectUnauthorizedRoles(t *testing.T) {
 			path:    strings.ReplaceAll(path, "{id}", "test-id"),
 			method:  method, permission: permission,
 		})
-		registerAPIHandler(func(pattern string, handler http.HandlerFunc) {
+		httpapi.RegisterAPIHandler(func(pattern string, handler http.HandlerFunc) {
 			mux.HandleFunc(pattern, handler)
 		}, method+" "+path, permission, func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusNoContent)
@@ -131,6 +133,26 @@ func TestAPIWriteRoutesRejectUnauthorizedRoles(t *testing.T) {
 					t.Fatalf("got status %d, want %d", rec.Code, http.StatusForbidden)
 				}
 			})
+		}
+	}
+
+}
+
+func TestMainOnlyWiresHTTPTransport(t *testing.T) {
+	source, err := os.ReadFile("main.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, forbidden := range []string{
+		"RegisterAPIHandler(",
+		"http.Error(",
+		"ReadMetrics(",
+		"SELECT ",
+		"err.Error()",
+	} {
+		if strings.Contains(string(source), forbidden) {
+			t.Errorf("main.go contains transport implementation %q", forbidden)
 		}
 	}
 }
