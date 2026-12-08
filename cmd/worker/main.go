@@ -6,13 +6,18 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"sync"
 	"syscall"
+	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
 	accountingintegration "github.com/osmai4603-collab/sales_backend/internal/modules/integration"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/integration/reconciler"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/sales_reporting"
+	"github.com/osmai4603-collab/sales_backend/internal/platform/db"
+	"github.com/osmai4603-collab/sales_backend/internal/platform/server"
 )
+
+const defaultShutdownTimeout = 30 * time.Second
 
 type outboxEvent = accountingintegration.OutboxEvent
 
@@ -40,11 +45,12 @@ func main() {
 	if integrationURL == "" {
 		log.Fatal("ACCOUNTANT_INTEGRATION_URL is required")
 	}
-	pool, err := pgxpool.New(ctx, databaseURL)
+	database, err := db.NewPool(ctx, databaseURL)
 	if err != nil {
 		log.Fatal(err)
 	}
-	defer pool.Close()
+	defer database.Close()
+	pool := database.Raw()
 
 	maxAttempts := 8
 	if raw := os.Getenv("INTEGRATION_MAX_ATTEMPTS"); raw != "" {
@@ -52,14 +58,59 @@ func main() {
 			maxAttempts = parsed
 		}
 	}
+	shutdownTimeout := durationFromEnv("WORKER_SHUTDOWN_TIMEOUT", defaultShutdownTimeout)
+	healthAddr := os.Getenv("WORKER_HEALTH_ADDR")
 
 	log.Println("worker started")
-	reconciler.Run(ctx, pool, reconciler.Config{
-		BaseURL:     integrationURL,
-		MaxAttempts: maxAttempts,
+	completed := runWorker(ctx, shutdownTimeout, func(wg *sync.WaitGroup) {
+		reconciler.Run(ctx, pool, reconciler.Config{
+			BaseURL:     integrationURL,
+			MaxAttempts: maxAttempts,
+		}, wg)
+
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			sales_reporting.RunProjectionWorker(ctx, pool)
+		}()
+		go func() {
+			defer wg.Done()
+			creditSyncLoop(ctx, pool, integrationURL)
+		}()
+
+		if healthAddr != "" {
+			healthServer := server.New(server.Config{
+				Addr:              healthAddr,
+				ReadHeaderTimeout: 5 * time.Second,
+				ReadTimeout:       10 * time.Second,
+				WriteTimeout:      10 * time.Second,
+				IdleTimeout:       30 * time.Second,
+				ShutdownTimeout:   shutdownTimeout,
+			}, database.Ping)
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				if err := healthServer.Run(ctx); err != nil && ctx.Err() == nil {
+					log.Printf("worker health server: %v", err)
+				}
+			}()
+		}
 	})
-	go sales_reporting.RunProjectionWorker(ctx, pool)
-	go creditSyncLoop(ctx, pool, integrationURL)
-	<-ctx.Done()
+	if !completed {
+		log.Printf("worker shutdown exceeded %s; abandoning in-flight loops", shutdownTimeout)
+	}
 	log.Println("worker stopped")
+}
+
+func durationFromEnv(key string, fallback time.Duration) time.Duration {
+	raw := os.Getenv(key)
+	if raw == "" {
+		return fallback
+	}
+	parsed, err := time.ParseDuration(raw)
+	if err != nil || parsed <= 0 {
+		log.Printf("invalid %s value %q; using %s", key, raw, fallback)
+		return fallback
+	}
+	return parsed
 }

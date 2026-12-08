@@ -79,10 +79,12 @@ func TestProtectedMiddlewareLeavesHealthRoutesPublic(t *testing.T) {
 		}
 	}
 
-	req := httptest.NewRequest(http.MethodGet, "/protected", nil)
-	rec := httptest.NewRecorder()
-	s.httpServer.Handler.ServeHTTP(rec, req)
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("protected route: got status %d", rec.Code)
+	for _, path := range []string{"/protected", "/metrics"} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		rec := httptest.NewRecorder()
+		s.httpServer.Handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("protected route %s: got status %d", path, rec.Code)
+		}
 	}
 }

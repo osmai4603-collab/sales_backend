@@ -84,6 +84,9 @@ var eventTypes = map[string]string{
 	"CreditNoteIssued":        "sales.credit_note.issued",
 	"DebitNoteIssued":         "sales.debit_note.issued",
 	"AdvanceReceived":         "sales.advance.received",
+	"CustomerPaymentRecorded": "sales.payment.received",
+	"SalesRefundIssued":       "sales.refund.issued",
+	"RefundIssued":            "sales.refund.issued",
 }
 
 func EventTypes() []string {
@@ -199,7 +202,7 @@ func validateFinancialPayload(eventType string, payload FinancialPayload) error 
 	if payload.Currency == "" || payload.CustomerRef == "" || payload.DocumentID == "" || payload.Totals == nil {
 		return fmt.Errorf("%s payload requires currency, customer_ref, document_id, and totals", eventType)
 	}
-	if eventType != "AdvanceReceived" && len(payload.Lines) == 0 {
+	if eventRequiresLines(eventType) && len(payload.Lines) == 0 {
 		return fmt.Errorf("%s payload requires financial lines", eventType)
 	}
 	if eventType == "CreditNoteIssued" && payload.OriginalInvoiceID == "" {
@@ -262,10 +265,28 @@ func validateFinancialPayload(eventType string, payload FinancialPayload) error 
 	if err != nil || !subtotal.Sub(discount).Add(tax).Equal(total) {
 		return fmt.Errorf("%s total does not balance", eventType)
 	}
-	if eventType == "AdvanceReceived" && !total.IsPositive() {
-		return fmt.Errorf("advance payload total must be positive")
+	if eventRequiresPositiveTotal(eventType) && !total.IsPositive() {
+		return fmt.Errorf("%s payload total must be positive", eventType)
 	}
 	return nil
+}
+
+func eventRequiresLines(eventType string) bool {
+	switch eventType {
+	case "AdvanceReceived", "CustomerPaymentRecorded", "SalesRefundIssued", "RefundIssued":
+		return false
+	default:
+		return true
+	}
+}
+
+func eventRequiresPositiveTotal(eventType string) bool {
+	switch eventType {
+	case "AdvanceReceived", "CustomerPaymentRecorded", "SalesRefundIssued", "RefundIssued":
+		return true
+	default:
+		return false
+	}
 }
 
 func eventDocumentKeys(eventType string) []string {
@@ -282,6 +303,10 @@ func eventDocumentKeys(eventType string) []string {
 		return []string{"debit_note_id"}
 	case "AdvanceReceived":
 		return []string{"payment_id"}
+	case "CustomerPaymentRecorded":
+		return []string{"payment_id"}
+	case "SalesRefundIssued", "RefundIssued":
+		return []string{"refund_id"}
 	default:
 		return nil
 	}

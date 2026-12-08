@@ -7,7 +7,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/audit"
-	accountingintegration "github.com/osmai4603-collab/sales_backend/internal/modules/integration"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/invoicing/internal/domain"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/security"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/db"
@@ -49,6 +48,86 @@ func cloneInvoice(i *SalesInvoice) *SalesInvoice {
 	copy := *i
 	copy.Lines = append([]InvoiceLine(nil), i.Lines...)
 	return &copy
+}
+
+func buildInvoiceCommercialPayload(ctx context.Context, tx db.Tx, invoice *SalesInvoice) (map[string]any, error) {
+	rows, err := tx.Query(ctx, `
+		SELECT c.customer_ref,sil.id,sil.order_line_id,p.item_ref,p.name,uom.code,sil.quantity,
+		       sil.unit_price,sil.net_amount,COALESCE(NULLIF(sol.tax_code,''),p.tax_code,''),
+		       COALESCE(sol.tax_rate,0),sil.tax,sil.discount
+		FROM sales_invoice_lines sil
+		JOIN sales_invoices si ON si.id=sil.invoice_id
+		JOIN customers c ON c.id=si.customer_id
+		LEFT JOIN products p ON p.id=sil.product_id
+		LEFT JOIN sales_order_lines sol ON sol.id=sil.order_line_id
+		LEFT JOIN units_of_measure uom ON uom.id=sol.uom_id
+		WHERE sil.invoice_id=$1 AND si.tenant_id=$2 AND si.company_id=$3
+		ORDER BY sil.id`,
+		invoice.ID, invoice.TenantID, invoice.CompanyID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	lines := make([]map[string]string, 0, len(invoice.Lines))
+	taxes := make([]map[string]string, 0)
+	discounts := make([]map[string]string, 0)
+	orderLineUpdates := make([]map[string]any, 0, len(invoice.Lines))
+	var customerRef string
+	for rows.Next() {
+		var lineID uuid.UUID
+		var orderLineID uuid.UUID
+		var itemRef, description, unit, taxCode string
+		var quantity, unitPrice, netAmount, taxRate, taxAmount, discount decimal.Decimal
+		if err := rows.Scan(&customerRef, &lineID, &orderLineID, &itemRef, &description, &unit, &quantity,
+			&unitPrice, &netAmount, &taxCode, &taxRate, &taxAmount, &discount); err != nil {
+			return nil, err
+		}
+		if itemRef == "" {
+			return nil, fmt.Errorf("invoice line %s is missing product item_ref", lineID)
+		}
+		if unit == "" {
+			return nil, fmt.Errorf("invoice line %s is missing unit code", lineID)
+		}
+		base := quantity.Mul(unitPrice).Round(4)
+		if !base.Sub(discount).Equal(netAmount) {
+			return nil, fmt.Errorf("invoice line %s has inconsistent net amount", lineID)
+		}
+		if (!taxAmount.IsZero() || !taxRate.IsZero()) && taxCode == "" {
+			return nil, fmt.Errorf("invoice line %s is missing tax_code", lineID)
+		}
+		lines = append(lines, map[string]string{
+			"line_id": lineID.String(), "item_ref": itemRef, "description": description,
+			"quantity": quantity.String(), "unit": unit, "unit_price": unitPrice.String(),
+			"net_amount": netAmount.String(),
+		})
+		if !taxAmount.IsZero() || !taxRate.IsZero() {
+			taxes = append(taxes, map[string]string{"tax_code": taxCode, "rate": taxRate.Div(decimal.NewFromInt(100)).String(), "amount": taxAmount.String()})
+		}
+		if !discount.IsZero() {
+			discounts = append(discounts, map[string]string{"line_id": lineID.String(), "amount": discount.String()})
+		}
+		orderLineUpdates = append(orderLineUpdates, map[string]any{
+			"order_line_id": orderLineID.String(),
+			"quantity":      quantity.String(),
+		})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(lines) == 0 || customerRef == "" {
+		return nil, fmt.Errorf("invoice commercial payload requires customer and lines")
+	}
+	return map[string]any{
+		"invoice_id": invoice.ID.String(), "invoice_number": invoice.InvoiceNumber,
+		"order_id": invoice.OrderID.String(), "customer_id": invoice.CustomerID.String(),
+		"document_id": invoice.InvoiceNumber, "customer_ref": customerRef, "currency": invoice.Currency,
+		"lines": lines, "taxes": taxes, "discounts": discounts,
+		"subtotal": invoice.Subtotal.String(), "discount": invoice.DiscountTotal.String(),
+		"tax": invoice.TaxTotal.String(), "total": invoice.Total.String(),
+		"tenant_id": invoice.TenantID.String(), "company_id": invoice.CompanyID.String(),
+		"order_line_updates": orderLineUpdates,
+	}, nil
 }
 
 func (s *postgresInvoicingService) CreateInvoice(ctx context.Context, invoice *SalesInvoice, policy string, quantitySnapshots ...map[uuid.UUID]decimal.Decimal) (*SalesInvoice, error) {
@@ -294,20 +373,10 @@ func (s *postgresInvoicingService) ApproveAndPostInvoice(ctx context.Context, id
 			}
 		}
 		if s.bus != nil {
-			payload, err := accountingintegration.BuildInvoiceWirePayload(ctx, tx, i.TenantID, i.CompanyID, i.ID, i.OrderID, i.Currency,
-				i.Subtotal, i.DiscountTotal, i.TaxTotal, i.Total)
+			payload, err := buildInvoiceCommercialPayload(ctx, tx, i)
 			if err != nil {
 				return err
 			}
-			lineUpdates := make([]map[string]string, 0, len(invoicedLines))
-			for _, line := range invoicedLines {
-				lineUpdates = append(lineUpdates, map[string]string{
-					"order_line_id": line.id.String(),
-					"quantity":      line.qty.String(),
-				})
-			}
-			payload["order_id"] = i.OrderID
-			payload["order_line_updates"] = lineUpdates
 			if err := s.bus.PublishWithinTx(ctx, tx, eventbus.Event{Type: "InvoiceCommercialPosted", TenantID: i.TenantID, CompanyID: i.CompanyID, AggregateID: id, Payload: payload}); err != nil {
 				return err
 			}

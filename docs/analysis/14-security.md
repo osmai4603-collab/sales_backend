@@ -2,7 +2,6 @@
 
 > [!IMPORTANT]
 > وثيقة تصميم مستهدف. لا تفسّر أقسامها على أنها إثبات اكتمال التنفيذ؛ راجع [ARCH-010 وحالة الوحدات](MODULAR_MONOLITH_AND_DDD_MODULE_ANALYSIS.md#10-حالة-التنفيذ-الفعلية-implementation-status).
-
 > **المسار المقترح في Go:** `internal/modules/security`  
 > **التصنيف الاستراتيجي:** Generic / Cross-Cutting Security Subdomain  
 > **المعمارية الداخلية:** Policy & Auth Middleware / Service
@@ -12,11 +11,14 @@
 ## 1. الدراسة الاستراتيجية (Strategic DDD)
 
 ### 1.1 الغرض الاستراتيجي والحدود (Bounded Context)
+
 تحمي وحدة `security` جميع واجهات `sales_backend` وعملياته من خلال المصادقة، فرض الصلاحيات الدقيقة (RBAC)، فصل المهام (SoD)، وعزل بيانات المستأجرين والشركات والفروع.
+
 - **داخل الحدود:** التحقق من الهوية، مصفوفة الأدوار (`Sales Representative`, `Sales Manager`, `Sales Accountant`, `Cashier`, `Sales Auditor`, `Integration Operator`, `System Administrator`)، قواعد فصل المهام (`SoD`)، والتحقق من `tenant_id` و`company_id`.
 - **خارج الحدود (Out of Scope):** قواعد العمل التجارية الخاصة بالتسعير أو الفوترة (تطلب تلك الوحدات قرار التفويض من `security` فقط).
 
 ### 1.2 اللغة المشتركة (Ubiquitous Language)
+
 | المصطلح | المعنى الدقيق داخل سياق `security` |
 | :--- | :--- |
 | **Tenant / Company Scope** | النطاق الإلزامي الذي يُقيّد كل عملية وصول للبيانات |
@@ -24,6 +26,7 @@
 | **AuthContext** | سياق الأمان الموثق الممرر عبر `context.Context` |
 
 ### 1.3 خريطة السياق (Context Mapping)
+
 - **مع جميع الوحدات:** خدمة أفقية (`Cross-Cutting`) تستهلكها بوابة HTTP والوحدات التطبيقية للتحقق من الصلاحية والنطاق.
 
 ---
@@ -31,6 +34,7 @@
 ## 2. المعمارية الداخلية والتصميم (Micro Architecture)
 
 تعتمد **Policy Service + HTTP Middleware**:
+
 - `security/` (الجذر العام): `Authorizer`, `AuthContext`, `Role`, `Permission`.
 - `security/internal/{rbac,sod,auth}`: تقييم السياسات وقواعد SoD.
 
@@ -41,10 +45,12 @@
 ## 3. قواعد المجال والسلوك وقواعد العمل (Domain & Business Rules)
 
 ### 3.1 الثوابت الأساسية (Invariants)
+
 1. **إلزامية النطاق:** يُرفض أي طلب لا يحمل `tenant_id` و`company_id` صالحين وموثقين.
 2. **أمن الأسرار:** لا تُسجل التوكنات أو مفاتيح التكامل في السجلات.
 
 ### 3.2 قواعد العمل التفصيلية حسب المجال (Business Rules)
+
 | الرمز | قاعدة العمل | السلوك المطلوب عند الخرق |
 | :--- | :--- | :--- |
 | **BR-SEC-01** | يُفرض التحقق من الصلاحية (RBAC) على مستوى الشركة والفرع قبل تنفيذ أي أمر تجاري أو مالي | رفض الطلب (`403 Forbidden`) |
@@ -55,7 +61,14 @@
 
 ---
 
+### قاعدة أولوية الأدوار
+
+صلاحيات الأدوار التجمعية تُطبَّق وفق قاعدة الاتحاد (`Union RBAC`): يحصل المستخدم على اتحاد صلاحيات جميع الأدوار المعيَّنة له ضمن نطاق المستأجر والشركة. لا توجد أولوية تُلغي صلاحيات دور آخر. دور `Sales Auditor` محدود بالقراءة فقط من خلال سجل `role_permissions` الخاص به. دور `System Administrator` يملك صلاحية شاملة `system.admin` أو `*` ولا يُقيَّد بتسلسل الأدوار.
+
+---
+
 ## 4. الضوابط التسعة (Modular Monolith Controls)
+
 | الضابط | التطبيق في `security` |
 | :--- | :--- |
 | **1. Ownership** | `internal/modules/security/doc.go` |

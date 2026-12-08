@@ -10,6 +10,7 @@ import (
 	"math/rand"
 	"net/http"
 	"net/url"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -89,13 +90,23 @@ func ReadMetrics(ctx context.Context, pool *pgxpool.Pool) (Metrics, error) {
 	return metrics, err
 }
 
-func Run(ctx context.Context, pool *pgxpool.Pool, config Config) {
+func Run(ctx context.Context, pool *pgxpool.Pool, config Config, wg *sync.WaitGroup) {
+	if wg == nil {
+		wg = &sync.WaitGroup{}
+	}
 	if config.MaxAttempts <= 0 {
 		config.MaxAttempts = 8
 	}
 	httpClient := client.New(publisherRequestTimeout)
-	go publishLoop(ctx, pool, httpClient, config)
-	go statusLoop(ctx, pool, httpClient, config.BaseURL)
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		publishLoop(ctx, pool, httpClient, config)
+	}()
+	go func() {
+		defer wg.Done()
+		statusLoop(ctx, pool, httpClient, config.BaseURL)
+	}()
 }
 
 func MapOutboxEvent(event OutboxEvent) (acl.InboundWireEvent, error) {
@@ -144,8 +155,10 @@ func aggregateKeys(eventType string) []string {
 		return []string{"credit_note_id"}
 	case "DebitNoteIssued":
 		return []string{"debit_note_id"}
-	case "AdvanceReceived":
+	case "AdvanceReceived", "CustomerPaymentRecorded":
 		return []string{"payment_id"}
+	case "SalesRefundIssued", "RefundIssued":
+		return []string{"refund_id"}
 	default:
 		return nil
 	}

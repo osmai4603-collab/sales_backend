@@ -11,6 +11,8 @@ type Config struct {
 	IntegrationURL    string
 	Addr              string
 	JWTSecret         string
+	JWTIssuer         string
+	JWTAudience       string
 	WebhookSecret     string
 	DrainDelay        time.Duration
 	ShutdownTimeout   time.Duration
@@ -26,6 +28,8 @@ func Load() (Config, error) {
 		IntegrationURL:    envOr("ACCOUNTANT_INTEGRATION_URL", ""),
 		Addr:              envOr("HTTP_ADDR", ":8080"),
 		JWTSecret:         envOr("JWT_SECRET", ""),
+		JWTIssuer:         envOr("JWT_ISSUER", ""),
+		JWTAudience:       envOr("JWT_AUDIENCE", ""),
 		WebhookSecret:     envOr("WEBHOOK_SECRET", ""),
 		DrainDelay:        durationOr("SERVER_DRAIN_DELAY", 5*time.Second),
 		ShutdownTimeout:   durationOr("SERVER_SHUTDOWN_TIMEOUT", 30*time.Second),
@@ -40,9 +44,8 @@ func Load() (Config, error) {
 	if cfg.JWTSecret == "" {
 		return Config{}, fmt.Errorf("JWT_SECRET is required")
 	}
-	if cfg.WebhookSecret == "" {
-		return Config{}, fmt.Errorf("WEBHOOK_SECRET is required")
-	}
+	// WEBHOOK_SECRET is optional until a webhook endpoint is wired. When a
+	// webhook route is added it must validate signatures using this secret.
 	return cfg, nil
 }
 

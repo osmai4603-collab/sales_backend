@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"time"
 
 	"github.com/osmai4603-collab/sales_backend/configs"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/audit"
@@ -21,6 +22,8 @@ import (
 	"github.com/osmai4603-collab/sales_backend/internal/modules/returns"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/sales_reporting"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/security"
+	securitypostgres "github.com/osmai4603-collab/sales_backend/internal/modules/security/postgres"
+	"github.com/osmai4603-collab/sales_backend/internal/platform/clock"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/db"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/eventbus"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/observability"
@@ -41,6 +44,10 @@ func main() {
 	}
 	defer pool.Close()
 
+	// DB-backed RBAC: permissions are resolved from user_role_assignments/roles/
+	// role_permissions/permissions with a short TTL cache.
+	security.SetDefaultAuthorizerResolver(securitypostgres.NewCachedPermissionResolver(pool.Raw(), 30*time.Second))
+
 	httpServer := server.New(server.Config{
 		Addr:              cfg.Addr,
 		ReadHeaderTimeout: cfg.ReadHeaderTimeout,
@@ -50,7 +57,10 @@ func main() {
 		DrainDelay:        cfg.DrainDelay,
 		ShutdownTimeout:   cfg.ShutdownTimeout,
 	}, pool.Ping, func(next http.Handler) http.Handler {
-		return security.JWTClaimsMiddleware(next, []byte(cfg.JWTSecret))
+		return security.JWTClaimsMiddlewareWithOptions(next, []byte(cfg.JWTSecret), security.JWTMiddlewareOptions{
+			Issuer:   cfg.JWTIssuer,
+			Audience: cfg.JWTAudience,
+		})
 	}, observability.CorrelationMiddlewareWithTenantExtractor(func(r *http.Request) (string, string, bool) {
 		auth, ok := security.FromContext(r.Context())
 		if !ok {
@@ -62,7 +72,7 @@ func main() {
 	customerFacade := customers.NewPostgresCustomerFacade(pool)
 	catalogService := catalog.NewPostgresCatalogService(pool)
 	pricingEngine := pricing.NewPostgresPricingEngine(pool)
-	quotationService := quotations.NewPostgresQuotationService(pool, nil)
+	quotationService := quotations.NewPostgresQuotationService(pool, clock.SystemClock{})
 	orderAudit := audit.NewPostgresRecorder(pool.Raw())
 	orderOutbox := eventbus.New()
 	if err := integration.RegisterOutboxSubscriber(orderOutbox); err != nil {

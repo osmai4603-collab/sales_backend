@@ -36,6 +36,43 @@ func TestMapOutboxEventPreservesSourceEventID(t *testing.T) {
 	}
 }
 
+func TestMapOutboxEventMapsCollectionEvents(t *testing.T) {
+	cases := []struct {
+		name          string
+		eventType     string
+		aggregateKey  string
+		wireType      string
+		expectedTotal string
+	}{
+		{"CustomerPaymentRecorded", "CustomerPaymentRecorded", "payment_id", "sales.payment.received", "10"},
+		{"SalesRefundIssued", "SalesRefundIssued", "refund_id", "sales.refund.issued", "7.5"},
+		{"RefundIssued", "RefundIssued", "refund_id", "sales.refund.issued", "7.5"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			aggregateID := uuid.New()
+			amount := tc.expectedTotal
+			event, err := mapOutboxEvent(outboxEvent{
+				EventID: uuid.New(), SourceEventID: uuid.NewString(),
+				EventType: tc.eventType, TenantID: uuid.New(), CompanyID: uuid.New(),
+				Idempotency: tc.name + "-key", CreatedAt: time.Now().UTC(),
+				Payload: []byte(`{"` + tc.aggregateKey + `":"` + aggregateID.String() + `",` +
+					`"document_id":"DOC-1","customer_ref":"customer-1","currency":"USD","amount":"` + amount + `"}`),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if event.EventType != tc.wireType || event.Payload.Totals == nil ||
+				event.Payload.Totals.Total != tc.expectedTotal || event.Payload.DocumentID != "DOC-1" {
+				t.Fatalf("unexpected collection event mapping: %+v", event)
+			}
+			if event.OrderingKey != event.TenantID+":"+event.CompanyID+":sales:"+aggregateID.String() {
+				t.Fatalf("unexpected ordering key: %q", event.OrderingKey)
+			}
+		})
+	}
+}
+
 func TestClassifyPublisherStatus(t *testing.T) {
 	cases := map[int]string{
 		200: "SUCCESS", 201: "SUCCESS", 400: "ADMIN_ACTION_REQUIRED",

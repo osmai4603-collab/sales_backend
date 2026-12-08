@@ -11,23 +11,26 @@ import (
 	"github.com/google/uuid"
 )
 
-func TestAccountingInboundContractSixEventTypes(t *testing.T) {
+func TestAccountingInboundContractEventTypes(t *testing.T) {
 	baseURL := os.Getenv("ACCOUNTANT_INTEGRATION_URL")
 	if baseURL == "" {
 		t.Skip("ACCOUNTANT_INTEGRATION_URL is not configured; accounting contract gate is blocked")
 	}
 	tenantID, companyID := uuid.New(), uuid.New()
 	cases := []struct {
-		name      string
-		eventType string
-		payload   map[string]any
+		name          string
+		eventType     string
+		payload       map[string]any
+		requiresLines bool
 	}{
-		{"order-confirmed", "sales.order.confirmed", map[string]any{"order_id": uuid.NewString()}},
-		{"delivery-completed", "sales.delivery.completed", map[string]any{"delivery_id": uuid.NewString()}},
-		{"invoice-posted", "sales.invoice.posted", map[string]any{"invoice_id": uuid.NewString()}},
-		{"credit-note-issued", "sales.credit_note.issued", map[string]any{"credit_note_id": uuid.NewString(), "original_invoice_id": uuid.NewString()}},
-		{"debit-note-issued", "sales.debit_note.issued", map[string]any{"debit_note_id": uuid.NewString()}},
-		{"advance-received", "sales.advance.received", map[string]any{"payment_id": uuid.NewString(), "amount": "15"}},
+		{"order-confirmed", "sales.order.confirmed", map[string]any{"order_id": uuid.NewString()}, true},
+		{"delivery-completed", "sales.delivery.completed", map[string]any{"delivery_id": uuid.NewString()}, true},
+		{"invoice-posted", "sales.invoice.posted", map[string]any{"invoice_id": uuid.NewString()}, true},
+		{"credit-note-issued", "sales.credit_note.issued", map[string]any{"credit_note_id": uuid.NewString(), "original_invoice_id": uuid.NewString()}, true},
+		{"debit-note-issued", "sales.debit_note.issued", map[string]any{"debit_note_id": uuid.NewString()}, true},
+		{"advance-received", "sales.advance.received", map[string]any{"payment_id": uuid.NewString()}, false},
+		{"customer-payment", "sales.payment.received", map[string]any{"payment_id": uuid.NewString()}, false},
+		{"refund-issued", "sales.refund.issued", map[string]any{"refund_id": uuid.NewString()}, false},
 	}
 	client := &http.Client{Timeout: 15 * time.Second}
 	for _, tc := range cases {
@@ -39,15 +42,15 @@ func TestAccountingInboundContractSixEventTypes(t *testing.T) {
 			payload["currency"] = "USD"
 			payload["subtotal"] = "10"
 			payload["discount"] = "0"
-			payload["tax"] = "1"
-			payload["total"] = "11"
-			if tc.eventType != "sales.advance.received" {
+			if tc.requiresLines {
+				payload["tax"] = "1"
+				payload["total"] = "11"
 				payload["lines"] = []map[string]string{{"line_id": "line-1", "item_ref": "sku-1", "quantity": "1", "unit": "EA", "unit_price": "10", "net_amount": "10"}}
 				payload["taxes"] = []map[string]string{{"tax_code": "VAT", "rate": "0.10", "amount": "1"}}
 			} else {
-				payload["subtotal"] = "15"
 				payload["tax"] = "0"
-				payload["total"] = "15"
+				payload["total"] = "10"
+				payload["amount"] = "10"
 			}
 			body, err := json.Marshal(map[string]any{
 				"event_type": tc.eventType, "schema_version": "1.0",

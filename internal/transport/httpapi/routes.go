@@ -55,7 +55,7 @@ func RegisterRoutes(
 	returnsService := dependencies.Returns
 	reportingQueries := dependencies.Reporting
 
-	register("GET /metrics", func(w http.ResponseWriter, r *http.Request) {
+	RegisterAPIHandler(register, "GET /metrics", "integration.read", func(w http.ResponseWriter, r *http.Request) {
 		var metrics observability.Metrics
 		integrationMetrics, err := reconciler.ReadMetrics(r.Context(), pool)
 		if err != nil {

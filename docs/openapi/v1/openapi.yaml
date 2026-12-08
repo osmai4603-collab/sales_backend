@@ -70,6 +70,21 @@ components:
       properties:
         code:
           type: string
+          enum:
+            - bad_request
+            - unauthorized
+            - invalid_scope
+            - forbidden
+            - segregation_of_duties
+            - not_found
+            - request_timeout
+            - conflict
+            - credit_blocked
+            - customer_not_eligible
+            - unprocessable_entity
+            - internal_error
+            - service_unavailable
+            - gateway_timeout
         message:
           type: string
         correlation_id:
@@ -132,6 +147,66 @@ components:
           type: integer
           format: int64
 
+  responses:
+    DomainError:
+      description: >-
+        Standard error response. Applicable HTTP statuses and their code
+        values are defined by the status-specific responses below.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    '400':
+      description: Invalid request (bad_request)
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    '401':
+      description: Authentication required (unauthorized)
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    '403':
+      description: Request is forbidden (invalid_scope, forbidden, segregation_of_duties)
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    '404':
+      description: Resource not found (not_found)
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    '408':
+      description: Request timed out (request_timeout)
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    '409':
+      description: Resource state conflict (conflict, credit_blocked, customer_not_eligible)
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    '422':
+      description: Domain input could not be processed (unprocessable_entity)
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    '500':
+      description: Internal error (internal_error)
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    '503':
+      description: Service unavailable (service_unavailable)
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    '504':
+      description: Upstream request timed out (gateway_timeout)
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+
 paths:
   /customers:
     get:
@@ -141,6 +216,7 @@ paths:
         - $ref: '#/components/parameters/Limit'
       responses:
         '200': {description: Customer collection}
+        default: {$ref: '#/components/responses/DomainError'}
     post:
       tags: [customers]
       parameters:
@@ -150,13 +226,15 @@ paths:
         - $ref: '#/parameters/IdempotencyKey'
       responses:
         '201': {description: Customer created}
-        '422': {description: Validation error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+        '422': {$ref: '#/components/responses/422'}
+        default: {$ref: '#/components/responses/DomainError'}
 
   /catalog/items:
     get:
       tags: [catalog]
       responses:
         '200': {description: Catalog item collection}
+        default: {$ref: '#/components/responses/DomainError'}
     post:
       tags: [catalog]
       parameters:
@@ -166,6 +244,7 @@ paths:
         - $ref: '#/parameters/IdempotencyKey'
       responses:
         '201': {description: Catalog item created}
+        default: {$ref: '#/components/responses/DomainError'}
 
   /customers/{id}:
     get:
@@ -177,7 +256,8 @@ paths:
           schema: {type: string, format: uuid}
       responses:
         '200': {description: Customer profile}
-        '404': {description: Customer not found}
+        '404': {$ref: '#/components/responses/404'}
+        default: {$ref: '#/components/responses/DomainError'}
 
   /customers/{id}/status:
     patch:
@@ -189,18 +269,21 @@ paths:
           schema: {type: string, format: uuid}
       responses:
         '200': {description: Customer status changed}
-        '422': {description: Invalid status transition}
+        '422': {$ref: '#/components/responses/422'}
+        default: {$ref: '#/components/responses/DomainError'}
 
   /products:
     get:
       tags: [catalog]
       responses:
         '200': {description: Sellable catalog items}
+        default: {$ref: '#/components/responses/DomainError'}
     post:
       tags: [catalog]
       responses:
         '201': {description: Product created}
-        '422': {description: Invalid product}
+        '422': {$ref: '#/components/responses/422'}
+        default: {$ref: '#/components/responses/DomainError'}
 
   /products/{id}:
     get:
@@ -212,7 +295,8 @@ paths:
           schema: {type: string, format: uuid}
       responses:
         '200': {description: Product found}
-        '404': {description: Product not found}
+        '404': {$ref: '#/components/responses/404'}
+        default: {$ref: '#/components/responses/DomainError'}
 
   /pricing/quotes:
     post:
@@ -224,6 +308,7 @@ paths:
         - $ref: '#/parameters/IdempotencyKey'
       responses:
         '200': {description: Exact pricing breakdown}
+        default: {$ref: '#/components/responses/DomainError'}
 
   /quotations:
     post:
@@ -235,6 +320,7 @@ paths:
         - $ref: '#/parameters/IdempotencyKey'
       responses:
         '201': {description: Quotation created}
+        default: {$ref: '#/components/responses/DomainError'}
 
   /quotations/{id}/confirm:
     post:
@@ -246,7 +332,8 @@ paths:
           schema: {type: string, format: uuid}
       responses:
         '200': {description: Quotation confirmed}
-        '409': {description: Invalid quotation state or expired quotation}
+        '409': {$ref: '#/components/responses/409'}
+        default: {$ref: '#/components/responses/DomainError'}
 
   /orders:
     post:
@@ -259,6 +346,7 @@ paths:
       responses:
         '201': {description: Sales order created}
         '202': {description: Sales order requires approval}
+        default: {$ref: '#/components/responses/DomainError'}
 
   /orders/{orderId}/deliveries:
     post:
@@ -274,6 +362,7 @@ paths:
         - $ref: '#/parameters/IdempotencyKey'
       responses:
         '201': {description: Delivery recorded}
+        default: {$ref: '#/components/responses/DomainError'}
 
   /invoices:
     post:
@@ -290,6 +379,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Invoice'
+        default: {$ref: '#/components/responses/DomainError'}
 
   /invoices/{invoiceId}:
     get:
@@ -309,6 +399,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Invoice'
+        default: {$ref: '#/components/responses/DomainError'}
 
   /payments:
     post:
@@ -320,6 +411,7 @@ paths:
         - $ref: '#/parameters/IdempotencyKey'
       responses:
         '201': {description: Payment recorded}
+        default: {$ref: '#/components/responses/DomainError'}
 
   /returns:
     post:
@@ -331,6 +423,7 @@ paths:
         - $ref: '#/parameters/IdempotencyKey'
       responses:
         '201': {description: Return requested}
+        default: {$ref: '#/components/responses/DomainError'}
 
   /integration/events/{eventId}:
     get:
@@ -346,7 +439,8 @@ paths:
         - $ref: '#/parameters/CorrelationId'
       responses:
         '200': {description: Integration event status}
-        '404': {description: Event not found}
+        '404': {$ref: '#/components/responses/404'}
+        default: {$ref: '#/components/responses/DomainError'}
 
   /outbound/customers/{customerRef}/exposure:
     get:
@@ -367,15 +461,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CreditExposure'
-        '404':
-          description: No exposure snapshot exists for the customer and company
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '503':
-          description: Credit exposure source unavailable
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
+        '404': {$ref: '#/components/responses/404'}
+        '503': {$ref: '#/components/responses/503'}
+        default: {$ref: '#/components/responses/DomainError'}

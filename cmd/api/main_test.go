@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
@@ -21,11 +22,14 @@ func TestCorrelationMiddlewareLogsAuthenticatedTenantScope(t *testing.T) {
 	secret := []byte("correlation-test-secret")
 	tenantID := uuid.New()
 	companyID := uuid.New()
+	now := time.Now()
 	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
 		"user_id":    uuid.NewString(),
 		"tenant_id":  tenantID.String(),
 		"company_id": companyID.String(),
 		"roles":      []string{"Sales Manager"},
+		"iat":        now.Unix(),
+		"exp":        now.Add(time.Hour).Unix(),
 	}).SignedString(secret)
 	if err != nil {
 		t.Fatal(err)
@@ -117,9 +121,12 @@ func TestAPIWriteRoutesRejectUnauthorizedRoles(t *testing.T) {
 		}
 		for _, role := range roles {
 			t.Run(apiRoute.pattern+"/"+role, func(t *testing.T) {
+				now := time.Now()
 				token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
 					"user_id": uuid.NewString(), "tenant_id": uuid.NewString(), "company_id": uuid.NewString(),
 					"roles": []string{role},
+					"iat":   now.Unix(),
+					"exp":   now.Add(time.Hour).Unix(),
 				}).SignedString(secret)
 				if err != nil {
 					t.Fatal(err)
