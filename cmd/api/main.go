@@ -29,6 +29,7 @@ import (
 	"github.com/osmai4603-collab/sales_backend/internal/platform/observability"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/server"
 	"github.com/osmai4603-collab/sales_backend/internal/transport/httpapi"
+	httpmiddleware "github.com/osmai4603-collab/sales_backend/internal/transport/httpapi/middleware"
 )
 
 func main() {
@@ -57,7 +58,7 @@ func main() {
 		DrainDelay:        cfg.DrainDelay,
 		ShutdownTimeout:   cfg.ShutdownTimeout,
 	}, pool.Ping, func(next http.Handler) http.Handler {
-		return security.JWTClaimsMiddlewareWithOptions(next, []byte(cfg.JWTSecret), security.JWTMiddlewareOptions{
+		return httpmiddleware.JWTClaimsWithOptions(next, []byte(cfg.JWTSecret), httpmiddleware.JWTOptions{
 			Issuer:   cfg.JWTIssuer,
 			Audience: cfg.JWTAudience,
 		})
@@ -73,7 +74,7 @@ func main() {
 	catalogService := catalog.NewPostgresCatalogService(pool)
 	pricingEngine := pricing.NewPostgresPricingEngine(pool)
 	quotationService := quotations.NewPostgresQuotationService(pool, clock.SystemClock{})
-	orderAudit := audit.NewPostgresRecorder(pool.Raw())
+	orderAudit := audit.NewPostgresRecorder(pool)
 	orderOutbox := eventbus.New()
 	if err := integration.RegisterOutboxSubscriber(orderOutbox); err != nil {
 		log.Fatal(err)
@@ -92,7 +93,7 @@ func main() {
 	invoicingService := invoicing.NewPostgresInvoicingService(pool, orderOutbox, orderAudit)
 	paymentService := payments.NewPostgresPaymentService(pool, orderOutbox, orderAudit)
 	returnsService := returns.NewPostgresReturnsService(pool, orderOutbox, orderAudit)
-	reportingQueries := sales_reporting.ReportingQueries{Pool: pool.Raw()}
+	reportingQueries := sales_reporting.ReportingQueries{DB: pool}
 
 	httpapi.RegisterRoutes(httpServer.HandleFunc, httpapi.RouteDependencies{
 		Pool:             pool.Raw(),

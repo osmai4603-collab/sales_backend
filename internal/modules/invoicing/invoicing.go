@@ -2,10 +2,10 @@ package invoicing
 
 import (
 	"context"
+	"fmt"
 	"sync"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/audit"
 	postgresadapter "github.com/osmai4603-collab/sales_backend/internal/modules/invoicing/internal/adapters/postgres"
 	invoicingapplication "github.com/osmai4603-collab/sales_backend/internal/modules/invoicing/internal/application"
@@ -45,10 +45,14 @@ type invoicingService struct {
 	invoices map[uuid.UUID]*SalesInvoice
 	credits  map[uuid.UUID]*CreditNote
 	debits   map[uuid.UUID]*DebitNote
+	repo     invoicingapplication.InvoiceRepository
 }
 
 func NewInvoicingService() InvoicingService {
 	return &invoicingService{invoices: make(map[uuid.UUID]*SalesInvoice), credits: make(map[uuid.UUID]*CreditNote), debits: make(map[uuid.UUID]*DebitNote)}
+}
+func NewInvoicingServiceWithRepository(repo invoicingapplication.InvoiceRepository) InvoicingService {
+	return &invoicingService{invoices: make(map[uuid.UUID]*SalesInvoice), credits: make(map[uuid.UUID]*CreditNote), debits: make(map[uuid.UUID]*DebitNote), repo: repo}
 }
 
 func NewPostgresInvoicingService(uow db.UnitOfWork, bus eventbus.EventBus, recorder audit.AuditRecorder) InvoicingService {
@@ -57,7 +61,10 @@ func NewPostgresInvoicingService(uow db.UnitOfWork, bus eventbus.EventBus, recor
 
 // UpdateDocumentAccountingStatus updates accounting status through the invoicing module boundary.
 // It is intended for integration workers consuming document accounting outcomes.
-func UpdateDocumentAccountingStatus(ctx context.Context, pool *pgxpool.Pool, eventType string, tenantID, companyID, documentID uuid.UUID, status string) error {
+func UpdateDocumentAccountingStatus(ctx context.Context, uow db.UnitOfWork, eventType string, tenantID, companyID, documentID uuid.UUID, status string) error {
+	if uow == nil {
+		return fmt.Errorf("unit of work is required")
+	}
 	localStatus := ""
 	switch status {
 	case "POSTED", "NO_FINANCIAL_IMPACT":
@@ -70,22 +77,7 @@ func UpdateDocumentAccountingStatus(ctx context.Context, pool *pgxpool.Pool, eve
 		return nil
 	}
 
-	var table string
-	switch eventType {
-	case "InvoiceCommercialPosted":
-		table = "sales_invoices"
-	case "CreditNoteIssued":
-		table = "credit_notes"
-	case "DebitNoteIssued":
-		table = "debit_notes"
-	default:
-		return nil
-	}
-
-	_, err := pool.Exec(ctx,
-		"UPDATE "+table+" SET accounting_status=$1 WHERE tenant_id=$2 AND company_id=$3 AND id=$4",
-		localStatus, tenantID, companyID, documentID)
-	return err
+	return postgresadapter.UpdateDocumentAccountingStatus(ctx, uow, eventType, tenantID, companyID, documentID, localStatus)
 }
 
 func RegisterReturnApprovalHandler(registrar eventbus.HandlerRegistrar, publisher eventbus.EventBus, recorder audit.AuditRecorder) error {
@@ -109,6 +101,11 @@ func (s *invoicingService) CreateInvoice(_ context.Context, invoice *SalesInvoic
 	s.mu.Lock()
 	s.invoices[created.ID] = created
 	s.mu.Unlock()
+	if s.repo != nil {
+		if err := s.repo.Create(context.Background(), created); err != nil {
+			return nil, err
+		}
+	}
 	return cloneInvoice(created), nil
 }
 func (s *invoicingService) ApproveAndPostInvoice(_ context.Context, id, approver uuid.UUID) (*SalesInvoice, error) {

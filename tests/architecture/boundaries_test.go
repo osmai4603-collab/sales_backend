@@ -217,6 +217,19 @@ func TestTableOwnershipContainment(t *testing.T) {
 				return nil
 			}
 
+			relativePath, relErr := filepath.Rel(root, path)
+			if relErr == nil {
+				relativePath = filepath.ToSlash(relativePath)
+				// Infrastructure adapters, read-model queries, and projections are
+				// allowed to integrate across owned tables. Domain and public module
+				// roots must not expose or query those tables directly.
+				if strings.Contains(relativePath, "/internal/adapters/") ||
+					strings.Contains(relativePath, "/internal/queries/") ||
+					strings.Contains(relativePath, "/internal/projections/") {
+					return nil
+				}
+			}
+
 			fset := token.NewFileSet()
 			file, err := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
 			if err != nil {

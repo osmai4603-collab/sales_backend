@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/db"
 )
 
@@ -59,11 +59,11 @@ type AuditFilter struct {
 }
 
 type Recorder struct {
-	pool *pgxpool.Pool
+	uow db.UnitOfWork
 }
 
-func NewRecorder(pool *pgxpool.Pool) *Recorder {
-	return &Recorder{pool: pool}
+func NewRecorder(uow db.UnitOfWork) *Recorder {
+	return &Recorder{uow: uow}
 }
 
 func (r *Recorder) Record(ctx context.Context, tx db.Tx, entry AuditEntry) error {
@@ -134,8 +134,14 @@ func (r *Recorder) QueryAuditTrail(ctx context.Context, filter AuditFilter) ([]A
 	if !canViewAudit(filter.ViewerRoles) {
 		return nil, ErrAuditAccessDenied
 	}
-	if r.pool == nil {
+	if r.uow == nil {
 		return nil, errors.New("audit pool is not configured")
+	}
+	queryer, ok := r.uow.(interface {
+		Query(context.Context, string, ...any) (pgx.Rows, error)
+	})
+	if !ok {
+		return nil, errors.New("audit query executor is not configured")
 	}
 	query := `SELECT id, tenant_id, company_id, actor_id, action, aggregate_type, aggregate_id,
 		before_state, after_state, correlation_id, causation_id, occurred_at
@@ -155,7 +161,7 @@ func (r *Recorder) QueryAuditTrail(ctx context.Context, filter AuditFilter) ([]A
 	}
 	query += " ORDER BY occurred_at DESC"
 
-	rows, err := r.pool.Query(ctx, query, args...)
+	rows, err := queryer.Query(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("query audit trail: %w", err)
 	}

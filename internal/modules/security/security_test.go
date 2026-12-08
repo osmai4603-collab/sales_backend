@@ -1,4 +1,4 @@
-package security
+package security_test
 
 import (
 	"context"
@@ -12,7 +12,9 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
+	. "github.com/osmai4603-collab/sales_backend/internal/modules/security"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/security/internal/webhook"
+	httpmiddleware "github.com/osmai4603-collab/sales_backend/internal/transport/httpapi/middleware"
 )
 
 func TestAuditorCanReadButCannotWrite(t *testing.T) {
@@ -58,7 +60,7 @@ func TestAuthorizationMiddlewareEnforcesRolePermissions(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			handler := AuthorizationMiddleware(tt.permission, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			handler := httpmiddleware.Authorization(tt.permission, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.WriteHeader(http.StatusNoContent)
 			}))
 			req := httptest.NewRequest(http.MethodPost, "/", nil)
@@ -116,7 +118,7 @@ func TestSegregationOfDuties(t *testing.T) {
 
 func TestJWTMiddlewareRejectsMissingScope(t *testing.T) {
 	secret := []byte("test-secret")
-	handler := JWTClaimsMiddleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	handler := httpmiddleware.JWTClaims(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}), secret)
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
@@ -164,7 +166,7 @@ func TestJWTMiddlewareRejectsMissingOrExpiredExp(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			handler := JWTClaimsMiddleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			handler := httpmiddleware.JWTClaims(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.WriteHeader(http.StatusOK)
 			}), secret)
 			req := httptest.NewRequest(http.MethodGet, "/", nil)
@@ -192,14 +194,14 @@ func TestJWTMiddlewareAcceptsValidTokenAndEnforcesIssuerAudience(t *testing.T) {
 
 	// Valid token with issuer/audience configured.
 	var gotAuth AuthContext
-	handler := JWTClaimsMiddlewareWithOptions(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := httpmiddleware.JWTClaimsWithOptions(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var ok bool
 		gotAuth, ok = FromContext(r.Context())
 		if !ok {
 			t.Fatal("expected auth context")
 		}
 		w.WriteHeader(http.StatusNoContent)
-	}), secret, JWTMiddlewareOptions{Issuer: "sales-backend", Audience: "sales-api"})
+	}), secret, httpmiddleware.JWTOptions{Issuer: "sales-backend", Audience: "sales-api"})
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	req.Header.Set("Authorization", "Bearer "+signedToken(t, secret, baseClaims))
 	rec := httptest.NewRecorder()

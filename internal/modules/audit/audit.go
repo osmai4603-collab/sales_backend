@@ -3,7 +3,6 @@ package audit
 import (
 	"context"
 
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/audit/internal/postgres"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/db"
 )
@@ -20,8 +19,8 @@ type AuditRecorder interface {
 	QueryAuditTrail(ctx context.Context, filter AuditFilter) ([]AuditEntry, error)
 }
 
-func NewPostgresRecorder(pool *pgxpool.Pool) AuditRecorder {
-	return postgres.NewRecorder(pool)
+func NewPostgresRecorder(uow db.UnitOfWork) AuditRecorder {
+	return postgres.NewRecorder(uow)
 }
 
 func RedactSensitiveFields(payload any) any {

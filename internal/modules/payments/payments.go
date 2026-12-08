@@ -39,6 +39,7 @@ type paymentService struct {
 	refunds            map[uuid.UUID]*Refund
 	idempotency        map[string]*Payment
 	allocatedByInvoice map[uuid.UUID]decimal.Decimal
+	repo               paymentapplication.PaymentRepository
 }
 
 func NewPaymentService() PaymentService {
@@ -47,6 +48,16 @@ func NewPaymentService() PaymentService {
 		refunds:            make(map[uuid.UUID]*Refund),
 		idempotency:        make(map[string]*Payment),
 		allocatedByInvoice: make(map[uuid.UUID]decimal.Decimal),
+	}
+}
+
+func NewPaymentServiceWithRepository(repo paymentapplication.PaymentRepository) PaymentService {
+	return &paymentService{
+		payments:           make(map[uuid.UUID]*Payment),
+		refunds:            make(map[uuid.UUID]*Refund),
+		idempotency:        make(map[string]*Payment),
+		allocatedByInvoice: make(map[uuid.UUID]decimal.Decimal),
+		repo:               repo,
 	}
 }
 
@@ -82,6 +93,11 @@ func (s *paymentService) record(payment *Payment) (*Payment, error) {
 	}
 	s.payments[created.ID] = created
 	s.idempotency[created.IdempotencyKey] = created
+	if s.repo != nil {
+		if err := s.repo.Save(context.Background(), created); err != nil {
+			return nil, err
+		}
+	}
 	return clonePayment(created), nil
 }
 func (s *paymentService) AllocatePayment(_ context.Context, paymentID, allocationID, invoiceID, customerID, companyID uuid.UUID, currency, status string, openBalance, amount decimal.Decimal) (*Payment, error) {
@@ -124,6 +140,11 @@ func (s *paymentService) RecordRefund(_ context.Context, refund *Refund) (*Refun
 	}
 	created.Reason = refund.Reason
 	s.refunds[created.ID] = created
+	if s.repo != nil {
+		if err := s.repo.SaveRefund(context.Background(), created); err != nil {
+			return nil, err
+		}
+	}
 	return created, nil
 }
 func clonePayment(p *Payment) *Payment {

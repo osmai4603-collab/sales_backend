@@ -22,6 +22,7 @@ import (
 	"github.com/osmai4603-collab/sales_backend/internal/modules/sales_reporting"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/security"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/observability"
+	httpmiddleware "github.com/osmai4603-collab/sales_backend/internal/transport/httpapi/middleware"
 	"github.com/shopspring/decimal"
 )
 
@@ -531,7 +532,7 @@ func reportingScope(r *http.Request) (security.Scope, error) {
 }
 
 func RegisterAPIHandler(register func(string, http.HandlerFunc), pattern, permission string, handler http.HandlerFunc) {
-	protected := security.AuthorizationMiddleware(permission, handler)
+	protected := httpmiddleware.Authorization(permission, handler)
 	register(pattern, protected.ServeHTTP)
 }
 

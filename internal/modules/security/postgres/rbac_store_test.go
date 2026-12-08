@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/security"
 	securitypostgres "github.com/osmai4603-collab/sales_backend/internal/modules/security/postgres"
+	httpmiddleware "github.com/osmai4603-collab/sales_backend/internal/transport/httpapi/middleware"
 )
 
 type fakeRows struct {
@@ -57,7 +58,7 @@ func TestPostgresRBACPermissionsEnforcedByAuthorizationMiddleware(t *testing.T) 
 	security.SetDefaultAuthorizerResolver(resolver)
 	t.Cleanup(func() { security.SetDefaultAuthorizerResolver(nil) })
 
-	handler := security.AuthorizationMiddleware("sales.create", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	handler := httpmiddleware.Authorization("sales.create", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/orders", nil)

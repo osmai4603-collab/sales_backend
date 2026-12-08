@@ -35,10 +35,14 @@ type ReturnsService interface {
 type returnsService struct {
 	mu    sync.Mutex
 	store map[uuid.UUID]*SalesReturn
+	repo  returnapplication.ReturnRepository
 }
 
 func NewReturnsService() ReturnsService {
 	return &returnsService{store: make(map[uuid.UUID]*SalesReturn)}
+}
+func NewReturnsServiceWithRepository(repo returnapplication.ReturnRepository) ReturnsService {
+	return &returnsService{store: make(map[uuid.UUID]*SalesReturn), repo: repo}
 }
 
 func NewPostgresReturnsService(uow db.UnitOfWork, bus eventbus.EventBus, recorder audit.AuditRecorder) ReturnsService {
@@ -59,6 +63,11 @@ func (s *returnsService) RequestReturn(_ context.Context, ret *SalesReturn, quan
 	s.mu.Lock()
 	s.store[created.ID] = created
 	s.mu.Unlock()
+	if s.repo != nil {
+		if err := s.repo.Create(context.Background(), created); err != nil {
+			return nil, err
+		}
+	}
 	return cloneReturn(created), nil
 }
 func (s *returnsService) ApproveReturn(_ context.Context, id uuid.UUID) (*SalesReturn, error) {

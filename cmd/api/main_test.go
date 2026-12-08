@@ -16,6 +16,7 @@ import (
 	"github.com/osmai4603-collab/sales_backend/internal/modules/security"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/observability"
 	"github.com/osmai4603-collab/sales_backend/internal/transport/httpapi"
+	httpmiddleware "github.com/osmai4603-collab/sales_backend/internal/transport/httpapi/middleware"
 )
 
 func TestCorrelationMiddlewareLogsAuthenticatedTenantScope(t *testing.T) {
@@ -54,7 +55,7 @@ func TestCorrelationMiddlewareLogsAuthenticatedTenantScope(t *testing.T) {
 	})(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	}))
-	handler = security.JWTClaimsMiddleware(handler, secret)
+	handler = httpmiddleware.JWTClaims(handler, secret)
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/test", nil)
 	req.Header.Set("Authorization", "Bearer "+token)
@@ -134,7 +135,7 @@ func TestAPIWriteRoutesRejectUnauthorizedRoles(t *testing.T) {
 				req := httptest.NewRequest(apiRoute.method, apiRoute.path, nil)
 				req.Header.Set("Authorization", "Bearer "+token)
 				rec := httptest.NewRecorder()
-				security.JWTClaimsMiddleware(mux, secret).ServeHTTP(rec, req)
+				httpmiddleware.JWTClaims(mux, secret).ServeHTTP(rec, req)
 
 				if rec.Code != http.StatusForbidden {
 					t.Fatalf("got status %d, want %d", rec.Code, http.StatusForbidden)

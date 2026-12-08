@@ -64,7 +64,7 @@ func syncCreditExposure(ctx context.Context, pool *pgxpool.Pool, httpClient *htt
 		return fmt.Errorf("database pool, HTTP client, and accountant integration URL are required")
 	}
 	uow := db.NewUnitOfWork(pool)
-	syncer := credit.NewExposureSnapshotSyncer(pool)
+	syncer := credit.NewPostgresExposureSnapshotSyncer(uow)
 	var after *customers.ActiveCustomerScope
 	for {
 		scopes, err := customers.ListActiveScopes(ctx, uow, after, creditSyncPageSize)

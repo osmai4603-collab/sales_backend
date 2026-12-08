@@ -71,7 +71,7 @@ func main() {
 		wg.Add(2)
 		go func() {
 			defer wg.Done()
-			sales_reporting.RunProjectionWorker(ctx, pool)
+			sales_reporting.RunProjectionWorker(ctx, database)
 		}()
 		go func() {
 			defer wg.Done()

@@ -32,10 +32,14 @@ type fulfillmentService struct {
 	mu        sync.Mutex
 	store     map[uuid.UUID]*Delivery
 	delivered map[uuid.UUID]map[uuid.UUID]decimal.Decimal
+	repo      fulfillmentapplication.DeliveryRepository
 }
 
 func NewFulfillmentService() FulfillmentService {
 	return &fulfillmentService{store: make(map[uuid.UUID]*Delivery), delivered: make(map[uuid.UUID]map[uuid.UUID]decimal.Decimal)}
+}
+func NewFulfillmentServiceWithRepository(repo fulfillmentapplication.DeliveryRepository) FulfillmentService {
+	return &fulfillmentService{store: make(map[uuid.UUID]*Delivery), delivered: make(map[uuid.UUID]map[uuid.UUID]decimal.Decimal), repo: repo}
 }
 func NewPostgresFulfillmentService(uow db.UnitOfWork, bus eventbus.EventBus, recorder audit.AuditRecorder) FulfillmentService {
 	return postgresadapter.NewService(uow, bus, recorder)
@@ -88,6 +92,11 @@ func (s *fulfillmentService) RecordDelivery(_ context.Context, orderID uuid.UUID
 	s.store[created.ID] = created
 	for _, line := range created.Lines {
 		s.delivered[orderID][line.OrderLineID] = s.delivered[orderID][line.OrderLineID].Add(line.Quantity)
+	}
+	if s.repo != nil {
+		if err := s.repo.Create(context.Background(), created); err != nil {
+			return nil, err
+		}
 	}
 	return cloneDelivery(created), nil
 }
