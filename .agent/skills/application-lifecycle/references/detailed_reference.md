@@ -301,3 +301,28 @@ Use these evidence labels:
 For every finding, distinguish the observed fact from its consequence and
 recommendation. Do not infer production behavior from an isolated helper or
 a test double when the actual entrypoint and deployment contract differ.
+
+## 13. Related engineering protocols
+
+Use the following companion references when their scope applies:
+
+- `state_transition_specification.md` defines baseline legal transitions,
+  event precedence, terminal-state semantics, and degraded-state constraints.
+- `lifecycle_risk_scoring.md` provides consistent likelihood, impact, severity,
+  remediation priority, confidence, and residual-risk assessment.
+- `troubleshooting_and_incident_analysis.md` defines evidence-first incident
+  timelines, hypothesis testing, containment, and root-cause analysis.
+- `observability_framework.md` defines lifecycle events, metrics, tracing,
+  alerts, dashboards, and service-objective alignment.
+- `runtime_failure_recovery.md` covers failure classification, bounded retry,
+  restart safety, degraded operation, and recovery gates.
+- `distributed_lifecycle_coordination.md` covers replicated ownership, leases,
+  stale-owner protection, overlapping replacement, and coordination failure.
+- `work_integrity_and_recovery.md` covers idempotency, side effects, durable
+  checkpoints, duplicate delivery, compensation, and crash-window recovery.
+- `repository_coverage_and_reference_usage.md` governs repository inventory,
+  evidence status, coverage measures, and mandatory reference selection.
+
+The main skill file defines the executing agent's role, task modes, boundaries,
+and required outputs. The companion references expand specific protocols; they
+do not override the technology-neutrality rules or project-specific evidence.

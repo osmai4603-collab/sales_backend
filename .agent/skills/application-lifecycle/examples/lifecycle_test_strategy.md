@@ -42,6 +42,34 @@ still use them.
 Make one cleanup action fail and verify later actions still run. Verify error
 aggregation and that the final outcome is not misreported as clean.
 
+### Runtime failure and recovery tests
+
+Exercise transient and permanent failures, retry exhaustion, capability-local
+failure, shared-dependency failure, restart with active work, recovery racing
+with termination, and failure during recovery. Verify that admission remains
+closed for unsafe capabilities and that retry budgets are bounded.
+
+### Work-integrity tests
+
+Inject interruption before and after each meaningful side effect, checkpoint,
+commit marker, and acknowledgement. Test duplicate delivery, concurrent
+duplicate execution, ambiguous timeouts, compensation failure, and restart
+recovery. Assert durable business outcomes, not only process state.
+
+### Distributed ownership tests
+
+When multiple instances can own shared work, test duplicate claims, lease loss,
+former-owner resumption, stale-generation rejection/fencing, rolling overlap,
+and coordination outage. Verify that ownership transfer cannot produce
+conflicting commits or orphaned work.
+
+### Observability tests
+
+Verify that attempted and completed transitions are distinguishable, critical
+phase durations and deadlines are emitted, readiness/admission contradictions
+are detectable, and cleanup/unfinished-work outcomes remain visible. Ensure
+telemetry does not expose secrets or use unbounded metric dimensions.
+
 ### Runtime contract tests
 
 Where the hosting environment has a termination deadline, validate the whole
@@ -64,4 +92,6 @@ specific trigger and escalation behavior in the actual runtime environment.
 A minimally credible lifecycle suite demonstrates preparation rollback,
 startup gating, readiness timing, drain admission closure, in-flight work
 handling, stop idempotency, cancellation timeout, cleanup continuation after
-failure, and total deadline compliance.
+failure, and total deadline compliance. Where applicable, it also demonstrates
+retry exhaustion, recovery safety, duplicate-effect protection, checkpoint
+recovery, stale-owner fencing, and telemetry for critical lifecycle outcomes.

@@ -50,3 +50,10 @@ for the actual worker and resource model.
 
 The lifecycle contract must preserve the work system's delivery and consistency
 guarantees; the application must not assume they are provided automatically.
+
+## Ownership, retries, and recovery
+
+When work may be redelivered or owned by multiple workers, define durable work
+identity, idempotency at the side-effect boundary, ownership expiry, and stale
+owner protection. Use the work-integrity and distributed-coordination
+references; local graceful shutdown alone does not prevent duplicate processing.

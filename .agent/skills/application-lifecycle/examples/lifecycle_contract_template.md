@@ -103,7 +103,57 @@ logged.
 | Cleanup failure | | | |
 | Overall termination budget | | | |
 
-## 11. Explicit assumptions and adaptation points
+## 11. Runtime recovery and degraded operation
+
+- Failure classes and their containment response:
+- Retryable/non-retryable operations and retry budget:
+- Restart preconditions and active-work behavior:
+- Degraded capability allowlist/denylist:
+- Recovery gates before reopening admission:
+- Maximum degraded duration/escalation:
+
+## 12. Distributed ownership (when applicable)
+
+- Number of concurrent instances and ownership scope:
+- Claim/lease/renewal/relinquish contract:
+- Expiry and stale-owner protection/fencing:
+- Rolling replacement and overlap behavior:
+- Coordination partition behavior:
+- Duplicate execution/delivery guarantee and exact boundary:
+
+## 13. Work integrity and recovery
+
+- Acceptance and completion boundaries:
+- Durable work identity/deduplication key:
+- Side effects and commit ordering:
+- Checkpoint/acknowledgement ordering:
+- Crash windows and reconciliation/compensation:
+- Shutdown disposition for unfinished work:
+- Recovery owner and verification evidence:
+
+## 14. Observability
+
+- Lifecycle events and transition reasons:
+- Phase-duration and deadline metrics:
+- Readiness/admission signals:
+- In-flight work and oldest-age signals:
+- Cleanup and unfinished-work outcomes:
+- Distributed ownership signals, if applicable:
+- Alerts/SLOs and their source of requirements:
+- Sensitive fields that must never be logged:
+
+## 15. Risk and coverage
+
+- Relevant components inventoried / total identified:
+- Legal transitions defined / verified / tested:
+- Critical scenarios tested / total in scope:
+- Highest lifecycle risks and risk scores:
+- Unknown and excluded areas:
+
+Use the state-transition, risk-scoring, observability, distributed coordination,
+and work-integrity references as applicable.
+
+## 16. Explicit assumptions and adaptation points
 
 Record every assumption that depends on the runtime, hosting environment,
 external routing, persistence guarantees, or deployment contract. Identify how

@@ -42,3 +42,10 @@ runtime dependencies.
 The coordinator must own global termination. Component-local stop methods may
 be independently idempotent, but they must not each initiate an uncoordinated
 process-wide shutdown.
+
+## Failure isolation and shared lifecycle
+
+Define which component failures are capability-local and which are fatal to
+the composite application. Specify the safe degraded capability set, shared
+resource ownership, and recovery gates. Do not allow one component to release
+a shared resource while another active component still depends on it.

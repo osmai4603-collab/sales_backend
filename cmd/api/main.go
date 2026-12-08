@@ -12,12 +12,18 @@ import (
 	"github.com/osmai4603-collab/sales_backend/configs"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/catalog"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/customers"
+	"github.com/osmai4603-collab/sales_backend/internal/modules/fulfillment"
+	"github.com/osmai4603-collab/sales_backend/internal/modules/invoicing"
+	"github.com/osmai4603-collab/sales_backend/internal/modules/orders"
+	"github.com/osmai4603-collab/sales_backend/internal/modules/payments"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/pricing"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/quotations"
+	"github.com/osmai4603-collab/sales_backend/internal/modules/returns"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/security"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/clock"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/db"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/server"
+	"github.com/shopspring/decimal"
 )
 
 func main() {
@@ -49,6 +55,11 @@ func main() {
 	catalogService := catalog.NewCatalogService()
 	pricingEngine := pricing.NewPricingEngine()
 	quotationService := quotations.NewQuotationService(clock.SystemClock{})
+	orderService := orders.NewOrderService()
+	fulfillmentService := fulfillment.NewFulfillmentService()
+	invoicingService := invoicing.NewInvoicingService()
+	paymentService := payments.NewPaymentService()
+	returnsService := returns.NewReturnsService()
 
 	httpServer.HandleFunc("POST /api/v1/customers", func(w http.ResponseWriter, r *http.Request) {
 		var input customers.CreateCustomer
@@ -171,6 +182,261 @@ func main() {
 			return
 		}
 		writeJSON(w, http.StatusOK, confirmed)
+	})
+
+	httpServer.HandleFunc("POST /api/v1/orders", func(w http.ResponseWriter, r *http.Request) {
+		var input orders.SalesOrder
+		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		created, err := orderService.CreateOrder(r.Context(), &input)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+			return
+		}
+		writeJSON(w, http.StatusCreated, created)
+	})
+	httpServer.HandleFunc("POST /api/v1/orders/{id}/confirm", func(w http.ResponseWriter, r *http.Request) {
+		id, err := uuid.Parse(r.PathValue("id"))
+		if err != nil {
+			http.Error(w, "invalid order id", http.StatusBadRequest)
+			return
+		}
+		confirmed, err := orderService.ConfirmOrder(r.Context(), id)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		writeJSON(w, http.StatusOK, confirmed)
+	})
+	httpServer.HandleFunc("POST /api/v1/orders/{id}/approve", func(w http.ResponseWriter, r *http.Request) {
+		id, err := uuid.Parse(r.PathValue("id"))
+		if err != nil {
+			http.Error(w, "invalid order id", http.StatusBadRequest)
+			return
+		}
+		var input struct {
+			ApprovalType string    `json:"approval_type"`
+			RequesterID  uuid.UUID `json:"requested_by"`
+			ApproverID   uuid.UUID `json:"decided_by"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		approved, err := orderService.ApproveOrder(r.Context(), id, input.ApprovalType, input.RequesterID, input.ApproverID)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		writeJSON(w, http.StatusOK, approved)
+	})
+	httpServer.HandleFunc("POST /api/v1/orders/{id}/cancel", func(w http.ResponseWriter, r *http.Request) {
+		id, err := uuid.Parse(r.PathValue("id"))
+		if err != nil {
+			http.Error(w, "invalid order id", http.StatusBadRequest)
+			return
+		}
+		cancelled, err := orderService.CancelOrder(r.Context(), id)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		writeJSON(w, http.StatusOK, cancelled)
+	})
+	httpServer.HandleFunc("POST /api/v1/orders/{id}/deliveries", func(w http.ResponseWriter, r *http.Request) {
+		orderID, err := uuid.Parse(r.PathValue("id"))
+		if err != nil {
+			http.Error(w, "invalid order id", http.StatusBadRequest)
+			return
+		}
+		var input struct {
+			OrderStatus string                        `json:"order_status"`
+			Delivery    fulfillment.Delivery          `json:"delivery"`
+			Ordered     map[uuid.UUID]decimal.Decimal `json:"ordered"`
+			Delivered   map[uuid.UUID]decimal.Decimal `json:"delivered"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		created, err := fulfillmentService.RecordDelivery(r.Context(), orderID, input.OrderStatus, &input.Delivery, input.Ordered, input.Delivered)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		writeJSON(w, http.StatusCreated, created)
+	})
+	httpServer.HandleFunc("POST /api/v1/invoices", func(w http.ResponseWriter, r *http.Request) {
+		var input struct {
+			Invoice invoicing.SalesInvoice `json:"invoice"`
+			Policy  string                 `json:"policy"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		created, err := invoicingService.CreateInvoice(r.Context(), &input.Invoice, input.Policy, nil, nil, nil)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+			return
+		}
+		writeJSON(w, http.StatusCreated, created)
+	})
+	httpServer.HandleFunc("POST /api/v1/invoices/{id}/approve", func(w http.ResponseWriter, r *http.Request) {
+		id, err := uuid.Parse(r.PathValue("id"))
+		if err != nil {
+			http.Error(w, "invalid invoice id", http.StatusBadRequest)
+			return
+		}
+		var input struct {
+			ApproverID uuid.UUID `json:"approver_id"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		approved, err := invoicingService.ApproveAndPostInvoice(r.Context(), id, input.ApproverID)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		writeJSON(w, http.StatusOK, approved)
+	})
+	httpServer.HandleFunc("POST /api/v1/credit-notes", func(w http.ResponseWriter, r *http.Request) {
+		var input struct {
+			CreditNote invoicing.CreditNote    `json:"credit_note"`
+			Original   *invoicing.SalesInvoice `json:"original"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		created, err := invoicingService.IssueCreditNote(r.Context(), &input.CreditNote, input.Original)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+			return
+		}
+		writeJSON(w, http.StatusCreated, created)
+	})
+	httpServer.HandleFunc("POST /api/v1/debit-notes", func(w http.ResponseWriter, r *http.Request) {
+		var input invoicing.DebitNote
+		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		created, err := invoicingService.IssueDebitNote(r.Context(), &input)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+			return
+		}
+		writeJSON(w, http.StatusCreated, created)
+	})
+	httpServer.HandleFunc("POST /api/v1/payments", func(w http.ResponseWriter, r *http.Request) {
+		var input payments.Payment
+		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		created, err := paymentService.RecordPayment(r.Context(), &input)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+			return
+		}
+		writeJSON(w, http.StatusCreated, created)
+	})
+	httpServer.HandleFunc("POST /api/v1/payments/{id}/allocate", func(w http.ResponseWriter, r *http.Request) {
+		paymentID, err := uuid.Parse(r.PathValue("id"))
+		if err != nil {
+			http.Error(w, "invalid payment id", http.StatusBadRequest)
+			return
+		}
+		var input struct {
+			Allocation                 payments.PaymentAllocation `json:"allocation"`
+			CustomerID                 uuid.UUID                  `json:"customer_id"`
+			CompanyID                  uuid.UUID                  `json:"company_id"`
+			Currency, CommercialStatus string
+			OpenBalance, Amount        decimal.Decimal
+		}
+		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		allocated, err := paymentService.AllocatePayment(r.Context(), paymentID, input.Allocation.ID, input.Allocation.InvoiceID, input.CustomerID, input.CompanyID, input.Currency, input.CommercialStatus, input.OpenBalance, input.Amount)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		writeJSON(w, http.StatusOK, allocated)
+	})
+	httpServer.HandleFunc("POST /api/v1/advances", func(w http.ResponseWriter, r *http.Request) {
+		var input payments.Payment
+		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		created, err := paymentService.RecordAdvance(r.Context(), &input)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+			return
+		}
+		writeJSON(w, http.StatusCreated, created)
+	})
+	httpServer.HandleFunc("POST /api/v1/refunds", func(w http.ResponseWriter, r *http.Request) {
+		var input struct {
+			Refund     payments.Refund `json:"refund"`
+			Refundable decimal.Decimal `json:"refundable"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		created, err := paymentService.RecordRefund(r.Context(), &input.Refund, input.Refundable)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+			return
+		}
+		writeJSON(w, http.StatusCreated, created)
+	})
+	httpServer.HandleFunc("POST /api/v1/returns", func(w http.ResponseWriter, r *http.Request) {
+		var input returns.SalesReturn
+		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		created, err := returnsService.RequestReturn(r.Context(), &input, nil, nil)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+			return
+		}
+		writeJSON(w, http.StatusCreated, created)
+	})
+	httpServer.HandleFunc("POST /api/v1/returns/{id}/approve", func(w http.ResponseWriter, r *http.Request) {
+		id, err := uuid.Parse(r.PathValue("id"))
+		if err != nil {
+			http.Error(w, "invalid return id", http.StatusBadRequest)
+			return
+		}
+		approved, err := returnsService.ApproveReturn(r.Context(), id)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		writeJSON(w, http.StatusOK, approved)
+	})
+	httpServer.HandleFunc("POST /api/v1/returns/{id}/inspect", func(w http.ResponseWriter, r *http.Request) {
+		id, err := uuid.Parse(r.PathValue("id"))
+		if err != nil {
+			http.Error(w, "invalid return id", http.StatusBadRequest)
+			return
+		}
+		inspected, err := returnsService.InspectAndCompleteReturn(r.Context(), id)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		writeJSON(w, http.StatusOK, inspected)
 	})
 
 	log.Printf("sales backend API listening on %s", cfg.Addr)

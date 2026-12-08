@@ -54,3 +54,10 @@ scheduled. A failed admission component must prevent readiness.
 - Readiness is withdrawn externally but local admission remains open.
 
 Each edge case needs an explicit contract and a targeted test.
+
+## Recovery and observability
+
+For each required capability, define whether dependency failure should close
+all admission, restrict selected routes/work types, or trigger controlled
+termination. Verify that readiness and local admission remain consistent and
+that drain duration, in-flight work, and unfinished work are observable.

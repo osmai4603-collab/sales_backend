@@ -37,3 +37,11 @@ should still define:
 
 Do not add server-style health probes or an always-running lifecycle loop when
 the application does not need them.
+
+## Distributed scheduling and work integrity
+
+When schedules or partitions may be claimed by multiple instances, define
+ownership, lease expiry, stale-owner protection, and duplicate-run behavior.
+For every side-effecting step, define idempotency, checkpoint/commit ordering,
+and recovery after interruption. Use the distributed lifecycle and work
+integrity references; do not infer exactly-once effects from scheduling alone.

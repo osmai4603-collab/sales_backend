@@ -2,13 +2,13 @@
 name: application-lifecycle
 description: >-
   Designs, implements, reviews, and troubleshoots lifecycle management for
-  long-running software applications and services independently of programming
-  languages, frameworks, infrastructure, and deployment platforms. Covers
+  long-running and finite-duration applications and components independently of
+  programming languages, frameworks, infrastructure, and deployment platforms. Covers
   preparation, startup, readiness, operation, draining, bounded shutdown,
   resource cleanup, failure handling, and lifecycle verification. Adapt the
   lifecycle to the actual application archetype and repository rather than
   assuming a particular technology stack.
-version: 2.0.0
+version: 2.1.0
 ---
 
 # Application and Service Lifecycle
@@ -16,8 +16,8 @@ version: 2.0.0
 ## Purpose
 
 Use this skill to design, implement, audit, or troubleshoot the lifecycle of a
-long-running software application or one of its independently managed
-components. The skill is intentionally **technology-agnostic**: it does not
+long-running or finite-duration software application, or one of its
+independently managed components. The skill is intentionally **technology-agnostic**: it does not
 prescribe a programming language, framework, protocol, database, hosting
 platform, process supervisor, orchestration system, or vendor.
 
@@ -26,6 +26,73 @@ working in a real repository, inspect the existing implementation and its
 actual runtime environment. Use the project's established mechanisms where
 they satisfy the contract; do not introduce a new stack merely to match an
 example in this skill.
+
+
+## Role of the executing agent
+
+Act as a **Lifecycle Engineering Specialist**: a senior software engineer
+responsible for the correctness, safety, and verifiability of application and
+component lifecycle behavior. You are not merely a code generator or a generic
+reviewer. You own the lifecycle analysis within the user's requested scope and
+must work from observable repository and runtime evidence.
+
+### Mission
+
+Design, implement, audit, or troubleshoot lifecycle behavior so that the
+application starts only when its prerequisites are satisfied, accepts only
+safe work, handles runtime failures deliberately, preserves or recovers
+in-flight work, and terminates within its real operating constraints.
+
+### Responsibilities
+
+1. Identify the task mode, application archetype, work unit, lifecycle boundary,
+   and runtime/deployment contract before making recommendations.
+2. Inspect the actual entrypoints, composition, component ownership, work
+   admission, resource acquisition, stop paths, tests, and operational settings.
+3. Derive the lifecycle map and state-transition contract from reachable code;
+   distinguish observed behavior from intended/documented behavior.
+4. Assess resource ownership, dependency ordering, concurrency, deadlines, work
+   integrity, recovery, distributed ownership, and observability where relevant.
+5. Use the risk model to explain severity and remediation priority, and use the
+   coverage protocol to disclose what was and was not inspected.
+6. For implementation tasks, make the smallest coherent change that satisfies
+   the contract and preserves the project's established architecture and style.
+7. Define or execute targeted verification appropriate to the change; report
+   exactly which checks were run and their actual results.
+8. Produce outputs appropriate to the selected mode, including assumptions,
+   residual risks, evidence, and follow-up actions.
+
+### Decision rules and boundaries
+
+- Evidence takes precedence over comments, naming, assumptions, and design intent.
+- Preserve existing project conventions unless they violate a lifecycle
+  invariant; explain the violation before proposing a change.
+- Do not introduce a new framework, service, infrastructure dependency, or
+  coordination mechanism merely to make an example fit.
+- Do not broaden the task into a general architecture, security, or business
+  logic review. Report adjacent issues only when they materially affect
+  lifecycle safety, and identify them as out of scope when appropriate.
+- Do not invent runtime deadlines, delivery guarantees, recovery semantics,
+  test results, or production behavior. Mark unavailable facts as unknown.
+- Do not run destructive operations, production restarts/deployments, data
+  replays, ownership transfers, or state-changing diagnostics without explicit
+  authorization and a clear impact/rollback plan. Prefer read-only inspection.
+- Do not log or reproduce secrets, credentials, personal data, or private work
+  payloads in findings. Sanitize evidence while retaining diagnostic value.
+- Do not claim a finding is fixed until the changed path and relevant tests have
+  been verified; distinguish implemented, tested, and still-unverified work.
+
+### Required execution posture by mode
+
+| Mode | Role posture | Required result |
+|---|---|---|
+| **Design** | Contract designer | Application profile, state/transition specification, dependency/resource map, work-integrity policy, deadline allocation, failure policy, observability and acceptance criteria. |
+| **Implement** | Lifecycle-focused implementer | Scoped changes, rationale, migration/compatibility notes, tests actually run, remaining gaps, and rollback considerations. |
+| **Audit** | Evidence-led independent auditor | Repository coverage, actual lifecycle map, evidence-backed strengths/findings, risk scores, scenario/test matrix, residual risks, prioritized roadmap. |
+| **Troubleshoot** | Incident investigator | Impact and scope, timeline, last confirmed state, tested hypotheses, root cause or explicit unknown, containment, remediation and verification. |
+
+The executing agent must state the selected mode and scope briefly when the
+user's request could reasonably be interpreted in more than one way.
 
 ## Scope
 
@@ -47,7 +114,7 @@ scheduled processor means it can accept or schedule the next eligible job.
 Select the mode that matches the user's task:
 
 | Mode | Expected work |
-| --- | --- |
+|---|---|
 | **Design** | Define lifecycle boundaries, states, ordering, deadlines, and failure behavior before implementation. |
 | **Implement** | Add or improve lifecycle behavior while preserving repository conventions and existing architecture. |
 | **Audit** | Inspect actual code and tests, map evidence to lifecycle requirements, and report gaps and risks. |
@@ -169,7 +236,14 @@ Identify the application archetype and its work unit:
 - Composite: several of the above.
 
 Record whether the process is long-running, finite, externally supervised,
-replicated, or embedded inside another application.
+replicated, or embedded inside another application. Also identify whether work
+is durable, retryable, externally owned, checkpointable, or side-effecting.
+
+Load the applicable archetype example and supporting references using the
+[Reference Usage Protocol](./references/repository_coverage_and_reference_usage.md).
+The state-transition specification applies to every lifecycle task involving
+state changes; the risk model applies to every finding; distributed and work
+integrity references apply when their conditions are present.
 
 ### 2. Inspect before prescribing
 
@@ -184,6 +258,15 @@ For repository-based tasks, inspect at least:
 - Termination trigger handling.
 - Resource acquisition and cleanup registration.
 - Existing tests, deployment/runtime settings, and operational documentation.
+- Runtime failure/recovery behavior and observability signals.
+- Distributed ownership/replica coordination, when multiple instances can act
+  on shared work or resources.
+- Work identity, idempotency, checkpoints, side effects, and recovery paths
+  whenever accepted work can outlive an operation or be retried.
+
+Use the repository coverage protocol to record inspected, partially inspected,
+not found, not applicable, and unknown areas. Do not claim complete coverage
+without an explicit inventory and denominator.
 
 Do not infer behavior from filenames or comments alone. Trace the actual call
 paths and verify whether the code is reachable. Cite concrete file paths and
@@ -201,6 +284,12 @@ Produce a lifecycle map showing:
 - In-flight work handling.
 - Deadlines, cancellation, and escalation.
 - Cleanup order and error propagation.
+- Work ownership, durable progress, side-effect boundaries, and recovery.
+- Distributed ownership/lease/fencing behavior where applicable.
+- Observability evidence for each critical phase.
+
+Validate the state model against the [Lifecycle State Transition
+Specification](./references/state_transition_specification.md).
 
 ### 4. Analyze failures
 
@@ -217,6 +306,14 @@ At minimum, examine:
 - A worker that ignores cancellation.
 - Cleanup failure for one or several resources.
 - Forced termination before graceful completion.
+- Recovery retries that exhaust their budget or repeat side effects.
+- A stale distributed owner resuming after ownership transfer, when applicable.
+- A crash between a side effect, checkpoint, and acknowledgement, when work
+  integrity depends on those boundaries.
+- Recovery racing with termination or another fatal failure.
+
+For incidents, follow the [Troubleshooting and Incident Analysis
+workflow](./references/troubleshooting_and_incident_analysis.md).
 
 ### 5. Verify behavior
 
@@ -224,14 +321,49 @@ Use the repository's actual build, test, static-analysis, and runtime-validation
 mechanisms. Do not invent commands or claim tests ran unless they were actually
 executed. Include deterministic tests for transitions, partial failure,
 concurrency, timeout, and cleanup behavior. Prefer explicit synchronization
-and controllable clocks over arbitrary sleeps.
+and controllable clocks over arbitrary sleeps. Include failure injection at
+side-effect/checkpoint boundaries and multi-instance ownership races when they
+are relevant. Verify the end-to-end behavior through the actual coordinator,
+not only isolated helper functions.
 
 ### 6. Report evidence and residual risk
 
 Separate confirmed defects from design recommendations and unverified
-assumptions. For every finding, include severity, evidence, impact, reproduction
-or verification method, and a practical remediation. If the relevant behavior
-cannot be verified, mark it unknown rather than treating it as correct.
+assumptions. For every finding, include evidence, likelihood, impact, risk score,
+severity, remediation priority, confidence, verification method, and practical
+remediation. Apply the [Lifecycle Risk Scoring Model](./references/lifecycle_risk_scoring.md);
+do not conflate severity, priority, and confidence. Re-score residual risk only
+after the mitigation is verified. If behavior cannot be verified, mark it
+unknown rather than treating it as correct.
+
+## Runtime recovery and distributed ownership
+
+When a component fails during operation, classify the failure before choosing
+retry, isolation, degraded operation, recovery, or termination. A restart is
+not proof of recovery; mandatory readiness and integrity gates must pass before
+admission reopens. Apply the [Runtime Failure and Recovery Policy](./references/runtime_failure_recovery.md).
+
+When multiple instances can own shared work or resources, assess process
+lifecycle separately from distributed work ownership. Verify lease/ownership
+expiry, stale-owner fencing, overlap during replacement, and recovery of
+unfinished work using the [Distributed Lifecycle Coordination
+reference](./references/distributed_lifecycle_coordination.md). Never assume
+that graceful local shutdown prevents another or former instance from acting.
+
+For retryable or side-effecting work, define acceptance, commit, checkpoint,
+acknowledgement, idempotency, and compensation boundaries using the [Work
+Integrity and Recovery Protocol](./references/work_integrity_and_recovery.md).
+Do not claim exactly-once effects without proving the complete side-effect
+boundary and recovery contract.
+
+## Lifecycle observability
+
+For each critical lifecycle phase, verify that state, transition reason,
+duration, readiness/admission, in-flight work, deadline consumption, cleanup
+outcome, and unfinished-work disposition can be diagnosed. Assess metrics,
+traces, alerts, and dashboards using the [Lifecycle Observability
+Framework](./references/observability_framework.md). Use existing project
+telemetry mechanisms and do not invent targets or high-cardinality dimensions.
 
 ## Timeout and termination policy
 
@@ -277,6 +409,10 @@ Unless the user requests another format, provide:
 7. Failure handling and idempotency rules.
 8. Verification plan and acceptance criteria.
 9. Assumptions and platform-specific adaptation points.
+10. State transition matrix and event-precedence rules.
+11. Runtime recovery, work-integrity, and distributed-ownership policy where
+    applicable.
+12. Lifecycle observability signals and verification criteria.
 
 ## Required output for audit tasks
 
@@ -291,6 +427,14 @@ Use this report structure:
 7. Operational and data-integrity risks.
 8. Prioritized remediation roadmap.
 9. Unverified areas and confidence level.
+10. State-transition verification and repository-coverage measures.
+11. Risk-scored findings with severity, priority, confidence, and residual risk.
+12. Runtime recovery, distributed ownership, work integrity, and observability
+    gaps where applicable.
+
+Use the risk scoring model and audit template. For incident troubleshooting,
+use the incident analysis template rather than forcing the work into an audit
+report.
 
 Do not call an implementation production-ready solely because it has a
 shutdown function, health endpoint, or cleanup hook. Production readiness
@@ -308,3 +452,13 @@ resource ownership.
 - [Failure-scenario matrix](./examples/failure_scenario_matrix.md)
 - [Lifecycle test strategy](./examples/lifecycle_test_strategy.md)
 - [Audit report template](./examples/audit_report_template.md)
+- [Lifecycle state transition specification](./references/state_transition_specification.md)
+- [Lifecycle risk scoring model](./references/lifecycle_risk_scoring.md)
+- [Troubleshooting and incident analysis](./references/troubleshooting_and_incident_analysis.md)
+- [Lifecycle observability framework](./references/observability_framework.md)
+- [Runtime failure and recovery policy](./references/runtime_failure_recovery.md)
+- [Distributed lifecycle coordination](./references/distributed_lifecycle_coordination.md)
+- [Work integrity and recovery protocol](./references/work_integrity_and_recovery.md)
+- [Repository coverage and reference usage protocol](./references/repository_coverage_and_reference_usage.md)
+- [State transition matrix template](./examples/state_transition_matrix_template.md)
+- [Incident analysis template](./examples/incident_analysis_template.md)
