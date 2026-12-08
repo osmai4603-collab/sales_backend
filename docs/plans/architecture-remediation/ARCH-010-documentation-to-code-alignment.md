@@ -5,6 +5,11 @@
 > **الأولوية:** `P1` | **الخطورة:** `High` | **مؤشر المخاطرة:** `20 / 25` | **الجهد المقدر:** `M`  
 > **الاعتماديات المسبقة:** لا يُغلق `ARCH-010` نهائيًا إلا بعد إتمام [ARCH-001](./ARCH-001-table-ownership-and-sql-boundaries.md)، [ARCH-002](./ARCH-002-integration-sink-isolation.md)، [ARCH-003](./ARCH-003-dual-implementations-and-root-purity.md)، و[ARCH-006](./ARCH-006-ci-architecture-gate-and-ast-check.md).
 
+> [!NOTE]
+> **حالة التنفيذ الحالية:** تمت مواءمة جدول حالة الوحدات، تنبيهات الحوكمة، فهرس التوثيق، ومصفوفة التتبع.
+> الخلايا التي لا تثبت كودًا تنفيذيًا لا تُعلَّم `Verified`.
+> تم التحقق في worktree عبر `go vet ./...` و`go test -v ./tests/architecture/...` و`go build ./cmd/...` و`go test -race ./...`.
+
 ---
 
 ## 1. توصيف المشكلة والهدف التنفيذي

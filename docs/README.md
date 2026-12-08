@@ -18,6 +18,8 @@
 | **عقد API الرسمي المسودة** | [openapi/v1/openapi.yaml](./openapi/v1/openapi.yaml) | مسارات REST والترويسات والقاموس الموحد ولقطة التعرض الائتماني |
 | **مصفوفة تتبع قواعد العمل** | [reports/BR_TRACEABILITY_MATRIX.md](./reports/BR_TRACEABILITY_MATRIX.md) | ربط 76 قاعدة BR بالمصدر وسيناريو القبول والحالة التنفيذية |
 | **مراجع DDD والمعمارية** | [references/README.md](./references/README.md) | فهرس المراجع المعمارية والتنظيمية ومصادرها |
+| **تقرير التدقيق المعماري** | [analysis/ARCHITECTURE_AUDIT_REPORT.md](./analysis/ARCHITECTURE_AUDIT_REPORT.md) | سجل التدقيق المستقل، نقاط الانحراف، وإعادة التحقق الحالية |
+| **خطط المعالجة المعمارية** | [plans/architecture-remediation/README.md](./plans/architecture-remediation/README.md) | خارطة `ARCH-001` – `ARCH-010` والاعتماديات وبوابة الإغلاق |
 
 ---
 

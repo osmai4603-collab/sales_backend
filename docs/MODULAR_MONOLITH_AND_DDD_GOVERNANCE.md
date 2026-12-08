@@ -1,8 +1,8 @@
 # معايير حوكمة Modular Monolith والتطبيق الانتقائي لـ DDD
 
-> [!WARNING]
-> هذا الملف يصف **معايير الحوكمة المستهدفة**، وليس إثباتًا بأن النظام يلتزم بها حاليًا.
-> راجع حالة التنفيذ الفعلية والضوابط المفتوحة في [ARCH-010](analysis/ARCHITECTURE_AUDIT_REPORT.md#arch-010--انحراف-حاد-بين-التوثيق-المعماري-والتنفيذ-الفعلي-documentation-to-code-drift)، وقارنها مع [جدول حالة الوحدات](analysis/MODULAR_MONOLITH_AND_DDD_MODULE_ANALYSIS.md#10-حالة-التنفيذ-الفعلية-implementation-status).
+> [!NOTE]
+> هذا الملف يصف معايير الحوكمة المستهدفة وآلية التحقق الفعلي منها.
+> الحالة الراهنة موثقة في [جدول حالة الوحدات](analysis/MODULAR_MONOLITH_AND_DDD_MODULE_ANALYSIS.md).
 
 > **النطاق:** `sales_backend` (Go Modular Monolith)  
 > **الهدف:** ضمان أن تكون حدود الوحدات حقيقية وقابلة للتحقق الآلي، لا مجرد مجلدات شكلية، مع تطبيق DDD حيث يوجد تعقيد تجاري يبرره.

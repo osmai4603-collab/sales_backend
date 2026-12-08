@@ -68,10 +68,17 @@ func TestModuleBoundaries(t *testing.T) {
 	for _, pkg := range pkgs {
 		sourceModule, ok := moduleName(pkg.PkgPath)
 
-		if isDomainPackage(pkg.PkgPath) {
+		if isStrictDomainPackage(pkg.PkgPath) {
 			for importPath := range pkg.Imports {
 				if isForbiddenDomainImport(importPath) {
 					t.Errorf("domain purity violation: %s imports %s", pkg.PkgPath, importPath)
+				}
+			}
+		}
+		if isModuleRootPackage(pkg.PkgPath) {
+			for importPath := range pkg.Imports {
+				if isForbiddenModuleRootImport(importPath) {
+					t.Errorf("module root purity violation: %s imports %s", pkg.PkgPath, importPath)
 				}
 			}
 		}
@@ -135,13 +142,24 @@ func isForbiddenDomainImport(importPath string) bool {
 	return importPath == "github.com/jackc/pgx/v5" ||
 		strings.HasPrefix(importPath, "github.com/jackc/pgx/v5/") ||
 		importPath == "database/sql" ||
-		importPath == "net/http"
+		importPath == "net/http" ||
+		strings.HasPrefix(importPath, "net/http/") ||
+		importPath == "os" ||
+		strings.HasPrefix(importPath, projectPrefix+"/internal/platform/")
 }
 
-func isDomainPackage(packagePath string) bool {
-	if strings.Contains(packagePath, "/internal/domain") {
-		return true
-	}
+func isForbiddenModuleRootImport(importPath string) bool {
+	return importPath == "github.com/jackc/pgx/v5/pgxpool" ||
+		strings.HasPrefix(importPath, "github.com/jackc/pgx/v5/pgxpool/") ||
+		importPath == "net/http" ||
+		strings.HasPrefix(importPath, "net/http/")
+}
+
+func isStrictDomainPackage(packagePath string) bool {
+	return strings.Contains(packagePath, "/internal/domain")
+}
+
+func isModuleRootPackage(packagePath string) bool {
 	remainder, ok := strings.CutPrefix(packagePath, modulePrefix)
 	if !ok {
 		return false
@@ -151,6 +169,10 @@ func isDomainPackage(packagePath string) bool {
 }
 
 var sqlTableReferencePattern = regexp.MustCompile(`(?i)\b(?:from|join|update|insert\s+into|delete\s+from)\s+(?:only\s+)?(?:public\.)?([a-zA-Z_][a-zA-Z0-9_]*)`)
+var cteNamePatterns = []*regexp.Regexp{
+	regexp.MustCompile(`(?i)\bwith\s+(?:recursive\s+)?([a-zA-Z_][a-zA-Z0-9_]*)\s*(?:\([^)]*\)\s*)?as\s*\(`),
+	regexp.MustCompile(`(?i),\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*(?:\([^)]*\)\s*)?as\s*\(`),
+}
 
 var tableOwners = map[string]string{
 	"customers":                  "customers",
@@ -193,6 +215,7 @@ var tableOwners = map[string]string{
 	"accounting_references":      "integration",
 	"sales_report_projections":   "sales_reporting",
 	"processed_reporting_events": "sales_reporting",
+	"sales_reporting_outbox":     "sales_reporting",
 }
 
 func TestTableOwnershipContainment(t *testing.T) {
@@ -201,6 +224,27 @@ func TestTableOwnershipContainment(t *testing.T) {
 		t.Fatalf("get test working directory: %v", err)
 	}
 	root = filepath.Clean(root + "/../..")
+
+	migrationFiles, err := filepath.Glob(filepath.Join(root, "migrations", "*.sql"))
+	if err != nil {
+		t.Fatalf("glob migration files: %v", err)
+	}
+	if len(migrationFiles) == 0 {
+		t.Fatal("no migration files found")
+	}
+	migrationTablePattern := regexp.MustCompile(`(?i)\bcreate\s+table\s+(?:if\s+not\s+exists\s+)?([a-zA-Z_][a-zA-Z0-9_]*)`)
+	for _, migrationFile := range migrationFiles {
+		content, err := os.ReadFile(migrationFile)
+		if err != nil {
+			t.Fatalf("read migration %s: %v", migrationFile, err)
+		}
+		for _, match := range migrationTablePattern.FindAllSubmatch(content, -1) {
+			table := strings.ToLower(string(match[1]))
+			if _, registered := tableOwners[table]; !registered {
+				t.Errorf("migration table %s in %s is missing from tableOwners", table, filepath.Base(migrationFile))
+			}
+		}
+	}
 
 	scanRoots := []string{
 		filepath.Join(root, "cmd"),
@@ -244,18 +288,9 @@ func TestTableOwnershipContainment(t *testing.T) {
 				if err != nil {
 					return true
 				}
-				for _, match := range sqlTableReferencePattern.FindAllStringSubmatch(value, -1) {
-					if len(match) < 2 {
-						continue
-					}
-					table := strings.ToLower(match[1])
-					owner, owned := tableOwners[table]
-					if !owned {
-						continue
-					}
-					if sourceModule == "" || sourceModule != owner {
-						t.Errorf("table ownership violation: %s references %s owned by %s", path, table, owner)
-					}
+				for _, violation := range ownedTableReferences(value, sourceModule) {
+					table, owner := violation.table, violation.owner
+					t.Errorf("table ownership violation: %s references %s owned by %s", path, table, owner)
 				}
 				return true
 			})
@@ -264,6 +299,59 @@ func TestTableOwnershipContainment(t *testing.T) {
 		if err != nil {
 			t.Fatalf("walk %s: %v", scanRoot, err)
 		}
+	}
+}
+
+type ownedTableReferenceViolation struct {
+	table string
+	owner string
+}
+
+func extractCTENames(sqlText string) map[string]bool {
+	names := make(map[string]bool)
+	for _, pattern := range cteNamePatterns {
+		for _, match := range pattern.FindAllStringSubmatch(sqlText, -1) {
+			if len(match) >= 2 {
+				names[strings.ToLower(match[1])] = true
+			}
+		}
+	}
+	return names
+}
+
+func ownedTableReferences(sqlText, sourceModule string) []ownedTableReferenceViolation {
+	cteNames := extractCTENames(sqlText)
+	violations := make([]ownedTableReferenceViolation, 0)
+	for _, match := range sqlTableReferencePattern.FindAllStringSubmatch(sqlText, -1) {
+		if len(match) < 2 {
+			continue
+		}
+		table := strings.ToLower(match[1])
+		if cteNames[table] {
+			continue
+		}
+		owner, owned := tableOwners[table]
+		if owned && sourceModule != owner {
+			violations = append(violations, ownedTableReferenceViolation{table: table, owner: owner})
+		}
+	}
+	return violations
+}
+
+func TestOwnedTableReferenceDetection(t *testing.T) {
+	violations := ownedTableReferences("SELECT * FROM customers", "orders")
+	if len(violations) != 1 || violations[0].table != "customers" || violations[0].owner != "customers" {
+		t.Fatalf("cross-module customers reference not detected: %#v", violations)
+	}
+
+	cteSQL := `
+		WITH payments AS (
+			SELECT 1 AS invoice_id
+		)
+		SELECT * FROM confirmed_orders
+		LEFT JOIN payments ON payments.invoice_id = confirmed_orders.invoice_id`
+	if violations := ownedTableReferences(cteSQL, "sales_reporting"); len(violations) != 0 {
+		t.Fatalf("local CTE payments was reported as an owned table: %#v", violations)
 	}
 }
 
