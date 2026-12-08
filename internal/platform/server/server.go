@@ -61,7 +61,7 @@ func (s *Server) HandleFunc(pattern string, handler http.HandlerFunc) {
 func wrapExceptHealth(next http.Handler, middleware func(http.Handler) http.Handler) http.Handler {
 	protected := middleware(next)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/healthz" || r.URL.Path == "/readyz" {
+		if r.URL.Path == "/healthz" || r.URL.Path == "/readyz" || r.URL.Path == "/metrics" {
 			next.ServeHTTP(w, r)
 			return
 		}

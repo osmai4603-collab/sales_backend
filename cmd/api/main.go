@@ -27,6 +27,7 @@ import (
 	"github.com/osmai4603-collab/sales_backend/internal/platform/clock"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/db"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/eventbus"
+	"github.com/osmai4603-collab/sales_backend/internal/platform/observability"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/server"
 	"github.com/shopspring/decimal"
 )
@@ -53,7 +54,26 @@ func main() {
 		DrainDelay:        cfg.DrainDelay,
 		ShutdownTimeout:   cfg.ShutdownTimeout,
 	}, pool.Ping, func(next http.Handler) http.Handler {
+		return observability.CorrelationMiddleware(next)
+	}, func(next http.Handler) http.Handler {
 		return security.JWTClaimsMiddleware(next, []byte(cfg.JWTSecret))
+	})
+
+	httpServer.HandleFunc("GET /metrics", func(w http.ResponseWriter, r *http.Request) {
+		var metrics observability.Metrics
+		_ = pool.Raw().QueryRow(r.Context(), `
+			SELECT
+			  COALESCE(COUNT(*) FILTER (WHERE status IN ('PENDING','PUBLISH_RETRY_WAIT','RECONCILIATION_REQUIRED')),0),
+			  COALESCE(COUNT(*) FILTER (WHERE status='DLQ'),0)
+			FROM integration_outbox`).Scan(&metrics.PendingOutbox, &metrics.DLQOutbox)
+		_ = pool.Raw().QueryRow(r.Context(), `
+			SELECT COALESCE(EXTRACT(EPOCH FROM (NOW()-MIN(created_at)))::bigint,0)
+			FROM integration_outbox
+			WHERE status IN ('PENDING','PUBLISH_RETRY_WAIT')`).Scan(&metrics.OutboxLagSeconds)
+		_ = pool.Raw().QueryRow(r.Context(), `
+			SELECT COUNT(*) FROM accounting_references
+			WHERE accounting_status='RECONCILIATION_REQUIRED'`).Scan(&metrics.ReconciliationNeeded)
+		observability.WritePrometheus(w, metrics)
 	})
 
 	customerFacade := customers.NewCustomerFacade()

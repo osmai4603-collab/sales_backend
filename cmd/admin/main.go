@@ -24,9 +24,17 @@ func main() {
 		}
 		fmt.Println("migrations applied")
 	case "reconcile":
-		fmt.Println("reconciliation command is not configured")
+		count, err := runReconciliation(context.Background())
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Printf("reconciliation replay queued: %d\n", count)
 	case "dlq-replay":
-		fmt.Println("DLQ replay command is not configured")
+		count, err := runDLQReplay(context.Background())
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Printf("DLQ replay queued: %d\n", count)
 	default:
 		fmt.Fprintf(os.Stderr, "unknown command: %s\n", os.Args[1])
 		printUsage()
@@ -68,4 +76,50 @@ func runMigrations(ctx context.Context, migrationsDir string) error {
 		fmt.Printf("applied %s\n", file)
 	}
 	return nil
+}
+
+func runReconciliation(ctx context.Context) (int64, error) {
+	databaseURL := os.Getenv("DATABASE_URL")
+	if databaseURL == "" {
+		return 0, fmt.Errorf("DATABASE_URL is required")
+	}
+	pool, err := pgxpool.New(ctx, databaseURL)
+	if err != nil {
+		return 0, fmt.Errorf("connect to PostgreSQL: %w", err)
+	}
+	defer pool.Close()
+
+	tag, err := pool.Exec(ctx, `
+		UPDATE integration_outbox
+		SET status='PUBLISH_RETRY_WAIT', next_attempt_at=NOW()
+		WHERE status='RECONCILIATION_REQUIRED'`)
+	if err != nil {
+		return 0, fmt.Errorf("queue reconciliation replay: %w", err)
+	}
+	_, _ = pool.Exec(ctx, `
+		UPDATE accounting_references
+		SET accounting_status='RETRY_WAIT', last_sync_at=NOW()
+		WHERE accounting_status='RECONCILIATION_REQUIRED'`)
+	return tag.RowsAffected(), nil
+}
+
+func runDLQReplay(ctx context.Context) (int64, error) {
+	databaseURL := os.Getenv("DATABASE_URL")
+	if databaseURL == "" {
+		return 0, fmt.Errorf("DATABASE_URL is required")
+	}
+	pool, err := pgxpool.New(ctx, databaseURL)
+	if err != nil {
+		return 0, fmt.Errorf("connect to PostgreSQL: %w", err)
+	}
+	defer pool.Close()
+
+	tag, err := pool.Exec(ctx, `
+		UPDATE integration_outbox
+		SET status='PUBLISH_RETRY_WAIT', attempt_count=0, next_attempt_at=NOW()
+		WHERE status='DLQ'`)
+	if err != nil {
+		return 0, fmt.Errorf("queue DLQ replay: %w", err)
+	}
+	return tag.RowsAffected(), nil
 }
