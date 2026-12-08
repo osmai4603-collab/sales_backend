@@ -95,10 +95,13 @@ func TestPostgresConcurrentDeliveriesRespectOrderedQuantity(t *testing.T) {
 		wait.Add(1)
 		go func() {
 			defer wait.Done()
-			_, err := service.RecordDelivery(authContext, orderID, "Confirmed", &Delivery{
-				ID: uuid.New(), DeliveryNumber: uuid.NewString(),
-				Lines: []DeliveryLine{{OrderLineID: lineID, Quantity: decimal.NewFromInt(6)}},
-			}, nil, nil)
+			_, err := service.RecordDelivery(authContext, RecordDeliveryCommand{
+				OrderID: orderID,
+				Delivery: &Delivery{
+					ID: uuid.New(), DeliveryNumber: uuid.NewString(),
+					Lines: []DeliveryLine{{OrderLineID: lineID, Quantity: decimal.NewFromInt(6)}},
+				},
+			})
 			if err == nil {
 				successes.Add(1)
 			} else {
@@ -126,10 +129,13 @@ func TestPostgresConcurrentDeliveriesRespectOrderedQuantity(t *testing.T) {
 			t.Fatalf("expected event %s, got %s", expected, got)
 		}
 	}
-	if _, err := service.RecordDelivery(authContext, orderID, "Confirmed", &Delivery{
-		ID: uuid.New(), DeliveryNumber: uuid.NewString(),
-		Lines: []DeliveryLine{{OrderLineID: lineID, Quantity: decimal.NewFromInt(4)}},
-	}, nil, nil); err != nil {
+	if _, err := service.RecordDelivery(authContext, RecordDeliveryCommand{
+		OrderID: orderID,
+		Delivery: &Delivery{
+			ID: uuid.New(), DeliveryNumber: uuid.NewString(),
+			Lines: []DeliveryLine{{OrderLineID: lineID, Quantity: decimal.NewFromInt(4)}},
+		},
+	}); err != nil {
 		t.Fatalf("record final service delivery: %v", err)
 	}
 	for _, expected := range []string{"DeliveryRecorded", "DeliveryCompleted", "OrderFulfillmentCompleted"} {

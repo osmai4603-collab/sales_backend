@@ -1,2 +1,2 @@
-// Package security owns authentication, RBAC, SoD, and tenant scoping.
+// Package security exposes authentication context, RBAC, SoD, and tenant scoping.
 package security

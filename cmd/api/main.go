@@ -96,7 +96,7 @@ func main() {
 	reportingQueries := sales_reporting.ReportingQueries{DB: pool}
 
 	httpapi.RegisterRoutes(httpServer.HandleFunc, httpapi.RouteDependencies{
-		Pool:             pool.Raw(),
+		MetricsReader:    integration.NewMetricsReader(pool),
 		CustomerFacade:   customerFacade,
 		CatalogService:   catalogService,
 		PricingEngine:    pricingEngine,

@@ -23,9 +23,11 @@ func TestConcurrentDeliveriesCannotExceedOrderQuantity(t *testing.T) {
 				ID: uuid.New(), DeliveryNumber: uuid.NewString(),
 				Lines: []DeliveryLine{{OrderLineID: lineID, Quantity: decimal.NewFromInt(6)}},
 			}
-			if _, err := service.RecordDelivery(context.Background(), orderID, "Confirmed", delivery,
-				map[uuid.UUID]decimal.Decimal{lineID: decimal.NewFromInt(10)},
-				map[uuid.UUID]decimal.Decimal{lineID: decimal.Zero}); err == nil {
+			if _, err := service.RecordDelivery(context.Background(), RecordDeliveryCommand{
+				OrderID: orderID, OrderStatus: "Confirmed", Delivery: delivery,
+				Ordered:   map[uuid.UUID]decimal.Decimal{lineID: decimal.NewFromInt(10)},
+				Delivered: map[uuid.UUID]decimal.Decimal{lineID: decimal.Zero},
+			}); err == nil {
 				successes.Add(1)
 			}
 		}()

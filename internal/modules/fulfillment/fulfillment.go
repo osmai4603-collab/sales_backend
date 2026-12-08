@@ -17,6 +17,8 @@ import (
 type Delivery = domain.Delivery
 type DeliveryLine = domain.DeliveryLine
 
+type RecordDeliveryCommand = fulfillmentapplication.RecordDeliveryCommand
+
 var (
 	ErrOrderNotConfirmed      = domain.ErrOrderNotConfirmed
 	ErrOverDeliveryNotAllowed = domain.ErrOverDeliveryNotAllowed
@@ -24,7 +26,7 @@ var (
 )
 
 type FulfillmentService interface {
-	RecordDelivery(ctx context.Context, orderID uuid.UUID, args ...any) (*Delivery, error)
+	RecordDelivery(ctx context.Context, cmd RecordDeliveryCommand) (*Delivery, error)
 	GetDeliveredSummary(ctx context.Context, orderID uuid.UUID) (map[uuid.UUID]decimal.Decimal, error)
 }
 
@@ -44,21 +46,16 @@ func NewFulfillmentServiceWithRepository(repo fulfillmentapplication.DeliveryRep
 func NewPostgresFulfillmentService(uow db.UnitOfWork, bus eventbus.EventBus, recorder audit.AuditRecorder) FulfillmentService {
 	return postgresadapter.NewService(uow, bus, recorder)
 }
-func (s *fulfillmentService) RecordDelivery(_ context.Context, orderID uuid.UUID, args ...any) (*Delivery, error) {
+func (s *fulfillmentService) RecordDelivery(_ context.Context, cmd RecordDeliveryCommand) (*Delivery, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var orderStatus string
-	var delivery *Delivery
-	var ordered, delivered map[uuid.UUID]decimal.Decimal
-	if len(args) == 1 {
-		delivery, _ = args[0].(*Delivery)
+	orderID, orderStatus, delivery := cmd.OrderID, cmd.OrderStatus, cmd.Delivery
+	ordered, delivered := cmd.Ordered, cmd.Delivered
+	if ordered == nil {
 		ordered = make(map[uuid.UUID]decimal.Decimal)
+	}
+	if delivered == nil {
 		delivered = make(map[uuid.UUID]decimal.Decimal)
-	} else if len(args) >= 4 {
-		orderStatus, _ = args[0].(string)
-		delivery, _ = args[1].(*Delivery)
-		ordered, _ = args[2].(map[uuid.UUID]decimal.Decimal)
-		delivered, _ = args[3].(map[uuid.UUID]decimal.Decimal)
 	}
 	if delivery == nil {
 		return nil, ErrOverDeliveryNotAllowed

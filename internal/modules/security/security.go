@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/google/uuid"
+	securityauth "github.com/osmai4603-collab/sales_backend/internal/modules/security/internal/auth"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/security/internal/rbac"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/security/internal/sod"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/security/internal/webhook"
@@ -19,20 +20,8 @@ var (
 	ErrSegregationOfDuty = errors.New("segregation of duties violation")
 )
 
-type AuthContext struct {
-	UserID        uuid.UUID
-	TenantID      uuid.UUID
-	CompanyID     uuid.UUID
-	BranchID      uuid.UUID
-	Roles         []string
-	CorrelationID string
-}
-
-type Scope struct {
-	TenantID  uuid.UUID
-	CompanyID uuid.UUID
-	BranchID  uuid.UUID
-}
+type AuthContext = securityauth.Context
+type Scope = securityauth.Scope
 
 type Authorizer interface {
 	Authorize(ctx context.Context, permission string) error
@@ -146,15 +135,12 @@ func (authorizer) ExtractScope(ctx context.Context) (Scope, error) {
 	return Scope{TenantID: auth.TenantID, CompanyID: auth.CompanyID, BranchID: auth.BranchID}, nil
 }
 
-type contextKey struct{}
-
 func WithContext(ctx context.Context, auth AuthContext) context.Context {
-	return context.WithValue(ctx, contextKey{}, auth)
+	return securityauth.WithContext(ctx, auth)
 }
 
 func FromContext(ctx context.Context) (AuthContext, bool) {
-	auth, ok := ctx.Value(contextKey{}).(AuthContext)
-	return auth, ok
+	return securityauth.FromContext(ctx)
 }
 
 func rolePermissions(roles []string) map[string]bool {

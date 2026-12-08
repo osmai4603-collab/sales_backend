@@ -6,8 +6,8 @@ import (
 	"log"
 	"os"
 
-	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/osmai4603-collab/sales_backend/internal/modules/integration/reconciler"
+	"github.com/osmai4603-collab/sales_backend/internal/modules/integration"
+	"github.com/osmai4603-collab/sales_backend/internal/platform/db"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/migrate"
 )
 
@@ -54,13 +54,13 @@ func runReconciliation(ctx context.Context) (int64, error) {
 	if databaseURL == "" {
 		return 0, fmt.Errorf("DATABASE_URL is required")
 	}
-	pool, err := pgxpool.New(ctx, databaseURL)
+	pool, err := db.NewPool(ctx, databaseURL)
 	if err != nil {
 		return 0, fmt.Errorf("connect to PostgreSQL: %w", err)
 	}
 	defer pool.Close()
 
-	count, err := reconciler.Reconcile(ctx, pool)
+	count, err := integration.Reconcile(ctx, pool)
 	if err != nil {
 		return 0, fmt.Errorf("queue reconciliation replay: %w", err)
 	}
@@ -72,13 +72,13 @@ func runDLQReplay(ctx context.Context) (int64, error) {
 	if databaseURL == "" {
 		return 0, fmt.Errorf("DATABASE_URL is required")
 	}
-	pool, err := pgxpool.New(ctx, databaseURL)
+	pool, err := db.NewPool(ctx, databaseURL)
 	if err != nil {
 		return 0, fmt.Errorf("connect to PostgreSQL: %w", err)
 	}
 	defer pool.Close()
 
-	count, err := reconciler.ReplayDLQ(ctx, pool)
+	count, err := integration.ReplayDLQ(ctx, pool)
 	if err != nil {
 		return 0, fmt.Errorf("queue DLQ replay: %w", err)
 	}

@@ -11,7 +11,6 @@ import (
 	"time"
 
 	accountingintegration "github.com/osmai4603-collab/sales_backend/internal/modules/integration"
-	"github.com/osmai4603-collab/sales_backend/internal/modules/integration/reconciler"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/sales_reporting"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/db"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/server"
@@ -63,7 +62,7 @@ func main() {
 
 	log.Println("worker started")
 	completed := runWorker(ctx, shutdownTimeout, func(wg *sync.WaitGroup) {
-		reconciler.Run(ctx, pool, reconciler.Config{
+		accountingintegration.RunWorker(ctx, database, accountingintegration.WorkerConfig{
 			BaseURL:     integrationURL,
 			MaxAttempts: maxAttempts,
 		}, wg)

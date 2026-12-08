@@ -5,12 +5,33 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/db"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/eventbus"
 	"github.com/shopspring/decimal"
 )
+
+func RunWorker(ctx context.Context, dbq db.Querier) {
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
+	for {
+		processed, err := ProcessNext(ctx, dbq)
+		if err != nil {
+			log.Printf("process sales reporting outbox: %v", err)
+		}
+		if processed && err == nil {
+			continue
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
 
 type ProjectionEvent struct {
 	EventID     uuid.UUID

@@ -8,11 +8,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/catalog"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/customers"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/fulfillment"
-	"github.com/osmai4603-collab/sales_backend/internal/modules/integration/reconciler"
+	"github.com/osmai4603-collab/sales_backend/internal/modules/integration"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/invoicing"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/orders"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/payments"
@@ -27,7 +26,7 @@ import (
 )
 
 type RouteDependencies struct {
-	Pool             *pgxpool.Pool
+	MetricsReader    integration.MetricsReader
 	CustomerFacade   customers.CustomerFacade
 	CatalogService   catalog.CatalogService
 	PricingEngine    pricing.PricingEngine
@@ -44,7 +43,6 @@ func RegisterRoutes(
 	register func(string, http.HandlerFunc),
 	dependencies RouteDependencies,
 ) {
-	pool := dependencies.Pool
 	customerFacade := dependencies.CustomerFacade
 	catalogService := dependencies.CatalogService
 	pricingEngine := dependencies.PricingEngine
@@ -58,7 +56,12 @@ func RegisterRoutes(
 
 	RegisterAPIHandler(register, "GET /metrics", "integration.read", func(w http.ResponseWriter, r *http.Request) {
 		var metrics observability.Metrics
-		integrationMetrics, err := reconciler.ReadMetrics(r.Context(), pool)
+		if dependencies.MetricsReader == nil {
+			log.Printf("read API metrics: metrics reader is not configured")
+			http.Error(w, "metrics unavailable", http.StatusInternalServerError)
+			return
+		}
+		integrationMetrics, err := dependencies.MetricsReader.ReadMetrics(r.Context())
 		if err != nil {
 			log.Printf("read API metrics: %v", err)
 			http.Error(w, "metrics unavailable", http.StatusInternalServerError)
@@ -268,7 +271,9 @@ func RegisterRoutes(
 			WriteError(w, r, err, http.StatusBadRequest)
 			return
 		}
-		created, err := fulfillmentService.RecordDelivery(r.Context(), orderID, &input.Delivery)
+		created, err := fulfillmentService.RecordDelivery(r.Context(), fulfillment.RecordDeliveryCommand{
+			OrderID: orderID, Delivery: &input.Delivery,
+		})
 		if err != nil {
 			WriteError(w, r, err, http.StatusConflict)
 			return

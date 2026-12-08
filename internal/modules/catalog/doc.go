@@ -1,2 +1,2 @@
-// Package catalog owns sellable product master data and catalog classifications.
+// Package catalog exposes sellable product services and catalog classifications.
 package catalog

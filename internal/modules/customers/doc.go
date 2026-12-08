@@ -1,2 +1,2 @@
-// Package customers owns customer master data and validation for sales transactions.
+// Package customers exposes customer master data services and sales validations.
 package customers

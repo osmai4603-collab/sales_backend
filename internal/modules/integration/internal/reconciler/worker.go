@@ -14,9 +14,9 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/integration/internal/acl"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/integration/internal/client"
+	"github.com/osmai4603-collab/sales_backend/internal/platform/db"
 )
 
 type OutboxEvent struct {
@@ -51,7 +51,7 @@ const (
 	publishBatchSize        = 3
 )
 
-func Reconcile(ctx context.Context, pool *pgxpool.Pool) (int64, error) {
+func Reconcile(ctx context.Context, pool db.Querier) (int64, error) {
 	tag, err := pool.Exec(ctx, `
 		UPDATE integration_outbox
 		SET status='PUBLISH_RETRY_WAIT', next_attempt_at=NOW()
@@ -66,7 +66,7 @@ func Reconcile(ctx context.Context, pool *pgxpool.Pool) (int64, error) {
 	return tag.RowsAffected(), nil
 }
 
-func ReplayDLQ(ctx context.Context, pool *pgxpool.Pool) (int64, error) {
+func ReplayDLQ(ctx context.Context, pool db.Querier) (int64, error) {
 	tag, err := pool.Exec(ctx, `
 		UPDATE integration_outbox
 		SET status='PUBLISH_RETRY_WAIT', attempt_count=0, next_attempt_at=NOW()
@@ -77,7 +77,7 @@ func ReplayDLQ(ctx context.Context, pool *pgxpool.Pool) (int64, error) {
 	return tag.RowsAffected(), nil
 }
 
-func ReadMetrics(ctx context.Context, pool *pgxpool.Pool) (Metrics, error) {
+func ReadMetrics(ctx context.Context, pool db.Querier) (Metrics, error) {
 	var metrics Metrics
 	err := pool.QueryRow(ctx, `
 		SELECT
@@ -90,7 +90,7 @@ func ReadMetrics(ctx context.Context, pool *pgxpool.Pool) (Metrics, error) {
 	return metrics, err
 }
 
-func Run(ctx context.Context, pool *pgxpool.Pool, config Config, wg *sync.WaitGroup) {
+func Run(ctx context.Context, pool db.Querier, config Config, wg *sync.WaitGroup) {
 	if wg == nil {
 		wg = &sync.WaitGroup{}
 	}
@@ -164,7 +164,7 @@ func aggregateKeys(eventType string) []string {
 	}
 }
 
-func publishLoop(ctx context.Context, pool *pgxpool.Pool, httpClient *http.Client, config Config) {
+func publishLoop(ctx context.Context, pool db.Querier, httpClient *http.Client, config Config) {
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
 	for {
@@ -177,7 +177,7 @@ func publishLoop(ctx context.Context, pool *pgxpool.Pool, httpClient *http.Clien
 	}
 }
 
-func publishDue(ctx context.Context, pool *pgxpool.Pool, httpClient *http.Client, config Config) {
+func publishDue(ctx context.Context, pool db.Querier, httpClient *http.Client, config Config) {
 	batchCtx, cancel := context.WithTimeout(ctx, publishBatchTimeout)
 	defer cancel()
 	rows, err := pool.Query(batchCtx, `
@@ -234,7 +234,7 @@ func processClaimedEvents(ctx context.Context, events []OutboxEvent, publish fun
 	return nil
 }
 
-func publishOne(ctx context.Context, pool *pgxpool.Pool, httpClient *http.Client, config Config, event OutboxEvent) {
+func publishOne(ctx context.Context, pool db.Querier, httpClient *http.Client, config Config, event OutboxEvent) {
 	wire, err := MapOutboxEvent(event)
 	if err != nil {
 		_, _ = pool.Exec(ctx, `UPDATE integration_outbox SET status='ADMIN_ACTION_REQUIRED' WHERE event_id=$1`, event.EventID)
@@ -274,12 +274,12 @@ func publishOne(ctx context.Context, pool *pgxpool.Pool, httpClient *http.Client
 	_, _ = pool.Exec(ctx, `UPDATE integration_outbox SET status='ADMIN_ACTION_REQUIRED',attempt_count=attempt_count+1 WHERE event_id=$1`, event.EventID)
 }
 
-func recordAttempt(ctx context.Context, pool *pgxpool.Pool, event OutboxEvent, status int, code, message string) {
+func recordAttempt(ctx context.Context, pool db.Querier, event OutboxEvent, status int, code, message string) {
 	_, _ = pool.Exec(ctx, `INSERT INTO integration_attempts(event_id,attempt_no,http_status,error_code,error_message)
 		VALUES($1,$2,NULLIF($3,0),$4,$5)`, event.EventID, event.AttemptCount+1, status, code, message)
 }
 
-func retry(ctx context.Context, pool *pgxpool.Pool, maxAttempts int, event OutboxEvent, status int, code, message string) {
+func retry(ctx context.Context, pool db.Querier, maxAttempts int, event OutboxEvent, status int, code, message string) {
 	attempt := event.AttemptCount + 1
 	recordAttempt(ctx, pool, event, status, code, message)
 	if attempt >= maxAttempts {
@@ -301,7 +301,7 @@ func attemptCode(status int) string {
 	return fmt.Sprintf("HTTP_%d", status)
 }
 
-func statusLoop(ctx context.Context, pool *pgxpool.Pool, httpClient *http.Client, baseURL string) {
+func statusLoop(ctx context.Context, pool db.Querier, httpClient *http.Client, baseURL string) {
 	ticker := time.NewTicker(10 * time.Second)
 	defer ticker.Stop()
 	for {
@@ -314,7 +314,7 @@ func statusLoop(ctx context.Context, pool *pgxpool.Pool, httpClient *http.Client
 	}
 }
 
-func pollStatuses(ctx context.Context, pool *pgxpool.Pool, httpClient *http.Client, baseURL string) {
+func pollStatuses(ctx context.Context, pool db.Querier, httpClient *http.Client, baseURL string) {
 	rows, err := pool.Query(ctx, `SELECT event_id,source_event_id,tenant_id,company_id,event_type,idempotency_key,attempt_count,payload
 		FROM integration_outbox
 		WHERE status IN ('SUBMITTED','RECEIVED','ACCEPTED','QUEUED','PROCESSING','PARTIALLY_POSTED','RETRY_WAIT','RECONCILIATION_REQUIRED')`)
@@ -333,7 +333,7 @@ func pollStatuses(ctx context.Context, pool *pgxpool.Pool, httpClient *http.Clie
 	}
 }
 
-func pollOne(ctx context.Context, pool *pgxpool.Pool, httpClient *http.Client, baseURL string, event OutboxEvent) {
+func pollOne(ctx context.Context, pool db.Querier, httpClient *http.Client, baseURL string, event OutboxEvent) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
 		baseURL+"/v1/inbound/sales/events/"+url.PathEscape(event.PollEventID), nil)
 	if err != nil {

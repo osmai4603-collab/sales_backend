@@ -8,6 +8,14 @@ import (
 	"github.com/shopspring/decimal"
 )
 
+type RecordDeliveryCommand struct {
+	OrderID     uuid.UUID
+	Delivery    *domain.Delivery
+	OrderStatus string
+	Ordered     map[uuid.UUID]decimal.Decimal
+	Delivered   map[uuid.UUID]decimal.Decimal
+}
+
 type DeliveryRepository interface {
 	Create(context.Context, *domain.Delivery) error
 	Get(context.Context, uuid.UUID) (*domain.Delivery, error)

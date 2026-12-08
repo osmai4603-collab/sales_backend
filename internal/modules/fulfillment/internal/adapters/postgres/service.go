@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/audit"
+	fulfillmentapplication "github.com/osmai4603-collab/sales_backend/internal/modules/fulfillment/internal/application"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/fulfillment/internal/domain"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/security"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/db"
@@ -134,22 +135,12 @@ func buildDeliveryCommercialPayload(ctx context.Context, tx db.Tx, delivery *Del
 	}, nil
 }
 
-func (s *postgresFulfillmentService) RecordDelivery(ctx context.Context, orderID uuid.UUID, args ...any) (*Delivery, error) {
+func (s *postgresFulfillmentService) RecordDelivery(ctx context.Context, cmd fulfillmentapplication.RecordDeliveryCommand) (*Delivery, error) {
 	auth, ok := security.FromContext(ctx)
 	if !ok {
 		return nil, security.ErrUnauthorized
 	}
-	var delivery *Delivery
-	var ordered, delivered map[uuid.UUID]decimal.Decimal
-	if len(args) == 1 {
-		delivery, _ = args[0].(*Delivery)
-		ordered = make(map[uuid.UUID]decimal.Decimal)
-		delivered = make(map[uuid.UUID]decimal.Decimal)
-	} else if len(args) >= 4 {
-		delivery, _ = args[1].(*Delivery)
-		ordered, _ = args[2].(map[uuid.UUID]decimal.Decimal)
-		delivered, _ = args[3].(map[uuid.UUID]decimal.Decimal)
-	}
+	orderID, delivery := cmd.OrderID, cmd.Delivery
 	if delivery == nil {
 		return nil, ErrOverDeliveryNotAllowed
 	}
@@ -181,6 +172,34 @@ func (s *postgresFulfillmentService) RecordDelivery(ctx context.Context, orderID
 		if confirmedStatus != "Confirmed" {
 			return ErrOrderNotConfirmed
 		}
+		ordered := make(map[uuid.UUID]decimal.Decimal)
+		delivered := make(map[uuid.UUID]decimal.Decimal)
+		lineRows, err := tx.Query(ctx, `
+			SELECT id,ordered_quantity,delivered_quantity
+			FROM sales_order_lines
+			WHERE order_id=$1
+			FOR UPDATE`, orderID)
+		if err != nil {
+			return err
+		}
+		for lineRows.Next() {
+			var lineID uuid.UUID
+			var orderedQuantity, deliveredQuantity decimal.Decimal
+			if err := lineRows.Scan(&lineID, &orderedQuantity, &deliveredQuantity); err != nil {
+				lineRows.Close()
+				return err
+			}
+			ordered[lineID] = orderedQuantity
+			delivered[lineID] = deliveredQuantity
+		}
+		if err := lineRows.Err(); err != nil {
+			lineRows.Close()
+			return err
+		}
+		lineRows.Close()
+		if len(ordered) == 0 {
+			return ErrOverDeliveryNotAllowed
+		}
 		created, err := NewDeliveryTransaction(delivery, orderID, auth, tx, ctx)
 		if err != nil {
 			return err
@@ -188,6 +207,18 @@ func (s *postgresFulfillmentService) RecordDelivery(ctx context.Context, orderID
 		for _, line := range created.Lines {
 			if line.Quantity.LessThanOrEqual(decimal.Zero) ||
 				line.Quantity.GreaterThan(ordered[line.OrderLineID].Sub(delivered[line.OrderLineID])) {
+				return ErrOverDeliveryNotAllowed
+			}
+			tag, err := tx.Exec(ctx, `
+				UPDATE sales_order_lines
+				SET delivered_quantity=delivered_quantity+$2
+				WHERE id=$1 AND order_id=$3
+				  AND delivered_quantity+$2 <= ordered_quantity`,
+				line.OrderLineID, line.Quantity, orderID)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() != 1 {
 				return ErrOverDeliveryNotAllowed
 			}
 			delivered[line.OrderLineID] = delivered[line.OrderLineID].Add(line.Quantity)

@@ -4,11 +4,33 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+	"github.com/osmai4603-collab/sales_backend/internal/modules/pricing/internal/application"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/pricing/internal/domain"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/security"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/db"
 	"github.com/shopspring/decimal"
 )
+
+type engine struct {
+	uow        db.UnitOfWork
+	calculator domain.PricingCalculator
+}
+
+func NewEngine(uow db.UnitOfWork) application.Engine {
+	return engine{uow: uow, calculator: domain.PricingCalculator{}}
+}
+
+func (e engine) QuoteLines(ctx context.Context, req domain.PricingRequest) (domain.PricingBreakdown, error) {
+	resolved, err := ResolveLines(ctx, e.uow, req, security.ErrInvalidScope, domain.ErrInvalidPricingAmount)
+	if err != nil {
+		return domain.PricingBreakdown{}, err
+	}
+	return e.calculator.Calculate(resolved)
+}
+
+func (engine) ValidateManualDiscount(discountPct string, maxRoleDiscountPct string) (bool, error) {
+	return application.NewEngine().ValidateManualDiscount(discountPct, maxRoleDiscountPct)
+}
 
 func ResolveLines(ctx context.Context, uow db.UnitOfWork, req domain.PricingRequest, invalidScope, invalidAmount error) (domain.PricingRequest, error) {
 	auth, ok := security.FromContext(ctx)
