@@ -1,7 +1,7 @@
 # المرحلة 4: دورة المبيعات الأساسية — Core O2C Cycle (`Phase 4`)
 
-> **المرجع الرئيسي:** [IMPLEMENTATION_PLAN_V1.md](../IMPLEMENTATION_PLAN_V1.md)  
-> **الوحدات المستهدفة:** [06-orders.md](../analysis/06-orders.md), [07-fulfillment.md](../analysis/07-fulfillment.md), [08-invoicing.md](../analysis/08-invoicing.md), [09-payments.md](../analysis/09-payments.md), [10-returns.md](../analysis/10-returns.md)  
+> **المرجع الرئيسي:** [IMPLEMENTATION_PLAN_V1.md](../../IMPLEMENTATION_PLAN_V1.md)  
+> **الوحدات المستهدفة:** [06-orders.md](../../analysis/06-orders.md), [07-fulfillment.md](../../analysis/07-fulfillment.md), [08-invoicing.md](../../analysis/08-invoicing.md), [09-payments.md](../../analysis/09-payments.md), [10-returns.md](../../analysis/10-returns.md)  
 > **خطة الإكمال المستقلة للفجوات المتبقية:** [phase-4-completion-plan.md](./phase-4-completion-plan.md)
 > **شروط الدخول:** اكتمال المرحلة 3.
 

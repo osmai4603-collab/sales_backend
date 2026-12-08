@@ -1,7 +1,7 @@
 # الخطة التنفيذية لمعالجة `ARCH-005` — إغلاق `cmd/worker` المتدرج، تأمين `/metrics`، وتغطية أحداث التحصيل في `acl`
 
-> **المرجع التحليلي للمشكلة:** [ARCH-005 في تقرير التدقيق المعماري المستقل](../../analysis/ARCHITECTURE_AUDIT_REPORT.md#arch-005--فجوات-دورة-حياة-التشغيل-وتغطية-الأحداث-المحاسبية-worker-httpapi-acl)  
-> **مراجع تحليلية إضافية:** [مواصفات التكامل (§4.2)](../../SALES_BACKEND_ARCHITECTURE_AND_INTEGRATION_SPEC_V1.md#42-الأحداث-المسجلة-حاليًا-لقطاع-sales-في-accountant_integration) | [تحليل integration](../../analysis/11-integration.md)  
+> **المرجع التحليلي للمشكلة:** [ARCH-005 في تقرير التدقيق المعماري المستقل](../../../analysis/ARCHITECTURE_AUDIT_REPORT.md#arch-005--فجوات-دورة-حياة-التشغيل-وتغطية-الأحداث-المحاسبية-worker-httpapi-acl)  
+> **مراجع تحليلية إضافية:** [مواصفات التكامل (§4.2)](../../../SALES_BACKEND_ARCHITECTURE_AND_INTEGRATION_SPEC_V1.md#42-الأحداث-المسجلة-حاليًا-لقطاع-sales-في-accountant_integration) | [تحليل integration](../../../analysis/11-integration.md)  
 > **الأولوية:** `P1` | **الخطورة:** `Medium` | **مؤشر المخاطرة:** `12 / 25` | **الجهد المقدر:** `S–M`
 
 ---

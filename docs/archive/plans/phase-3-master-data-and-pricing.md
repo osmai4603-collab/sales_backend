@@ -1,7 +1,7 @@
 # المرحلة 3: البيانات المرجعية ومحرك التسعير والائتمان والعروض (`Phase 3`)
 
-> **المرجع الرئيسي:** [IMPLEMENTATION_PLAN_V1.md](../IMPLEMENTATION_PLAN_V1.md)  
-> **الوحدات المستهدفة:** [01-customers.md](../analysis/01-customers.md), [02-catalog.md](../analysis/02-catalog.md), [03-pricing.md](../analysis/03-pricing.md), [05-credit.md](../analysis/05-credit.md), [04-quotations.md](../analysis/04-quotations.md)  
+> **المرجع الرئيسي:** [IMPLEMENTATION_PLAN_V1.md](../../IMPLEMENTATION_PLAN_V1.md)  
+> **الوحدات المستهدفة:** [01-customers.md](../../analysis/01-customers.md), [02-catalog.md](../../analysis/02-catalog.md), [03-pricing.md](../../analysis/03-pricing.md), [05-credit.md](../../analysis/05-credit.md), [04-quotations.md](../../analysis/04-quotations.md)  
 > **شروط الدخول:** اكتمال المرحلة 2.
 
 ---

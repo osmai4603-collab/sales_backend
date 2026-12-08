@@ -967,7 +967,7 @@ State the current development and release status accurately.
 
 - [Architecture](../README.md)
 - [API Reference](../openapi/v1/openapi.yaml)
-- [Operations](../plans/phase-6-acceptance-and-readiness.md)
+- [Operations](../archive/plans/phase-6-acceptance-and-readiness.md)
 
 ## Support
 

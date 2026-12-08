@@ -1,7 +1,7 @@
 # الخطة التنفيذية لمعالجة `ARCH-002` — فك ارتباط `fulfillment` و`invoicing` عن وحدة `integration` (عزل المصب)
 
-> **المرجع التحليلي للمشكلة:** [ARCH-002 في تقرير التدقيق المعماري المستقل](../../analysis/ARCHITECTURE_AUDIT_REPORT.md#arch-002--خرق-اتجاه-الاعتماديات-وعزل-المصب-استيراد-fulfillment-وinvoicing-لوحدة-integration)  
-> **مراجع تحليلية إضافية:** [تحليل وحدة integration](../../analysis/11-integration.md) | [خريطة تدفق الأحداث](../../analysis/MODULAR_MONOLITH_AND_DDD_MODULE_ANALYSIS.md#23-مخطط-تدفق-الأحداث-والبيانات-غير-المتزامن-event--data-flow)  
+> **المرجع التحليلي للمشكلة:** [ARCH-002 في تقرير التدقيق المعماري المستقل](../../../analysis/ARCHITECTURE_AUDIT_REPORT.md#arch-002--خرق-اتجاه-الاعتماديات-وعزل-المصب-استيراد-fulfillment-وinvoicing-لوحدة-integration)  
+> **مراجع تحليلية إضافية:** [تحليل وحدة integration](../../../analysis/11-integration.md) | [خريطة تدفق الأحداث](../../../analysis/MODULAR_MONOLITH_AND_DDD_MODULE_ANALYSIS.md#23-مخطط-تدفق-الأحداث-والبيانات-غير-المتزامن-event--data-flow)  
 > **الأولوية:** `P0` | **الخطورة:** `High` | **مؤشر المخاطرة:** `16 / 25` | **الجهد المقدر:** `M`
 
 ---

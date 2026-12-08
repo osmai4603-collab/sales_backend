@@ -1,7 +1,7 @@
 # الخطة التنفيذية لمعالجة `ARCH-001` — استعادة حدود ملكية البيانات وإلغاء استعلامات SQL العابرة للوحدات
 
-> **المرجع التحليلي للمشكلة:** [ARCH-001 في تقرير التدقيق المعماري المستقل](../../analysis/ARCHITECTURE_AUDIT_REPORT.md#arch-001--انهيار-حدود-ملكية-البيانات-عبر-استعلامات-sql-وjoin-عابرة-للوحدات)  
-> **مراجع تحليلية إضافية:** [ضوابط Modular Monolith (§3, §4)](../../MODULAR_MONOLITH_AND_DDD_GOVERNANCE.md) | [خريطة الاعتماديات](../../analysis/MODULAR_MONOLITH_AND_DDD_MODULE_ANALYSIS.md)  
+> **المرجع التحليلي للمشكلة:** [ARCH-001 في تقرير التدقيق المعماري المستقل](../../../analysis/ARCHITECTURE_AUDIT_REPORT.md#arch-001--انهيار-حدود-ملكية-البيانات-عبر-استعلامات-sql-وjoin-عابرة-للوحدات)  
+> **مراجع تحليلية إضافية:** [ضوابط Modular Monolith (§3, §4)](../../../MODULAR_MONOLITH_AND_DDD_GOVERNANCE.md) | [خريطة الاعتماديات](../../../analysis/MODULAR_MONOLITH_AND_DDD_MODULE_ANALYSIS.md)  
 > **الأولوية:** `P0` | **الخطورة:** `Critical` | **مؤشر المخاطرة:** `20 / 25` | **الجهد المقدر:** `XL`  
 > **الاعتماديات المسبقة:** يُفضّل تنفيذ [ARCH-002](./ARCH-002-integration-sink-isolation.md) و[ARCH-007](./ARCH-007-httpapi-reconciler-and-doc-files.md) أولًا لتقليص تداخل `integration/doc.go`.
 

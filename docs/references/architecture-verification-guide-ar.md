@@ -16,7 +16,7 @@
      - بوابة `integration/acl`: طبقة مكافحة الفساد الوحيدة المسموح لها بالاتصال بـ `accountant_integration`.
      - محولات HTTP والـ worker: فصل الإدخال والتطبيع والمعالجة عن الدومين.
 2. **النمط الكلي (`Modular Monolith`):**
-   - مقسم إلى وحدات منطقية بحدود صارمة، مع نقاط تشغيل منفصلة للمشروع المستهدف: `cmd/api` و`cmd/worker` و`cmd/admin` وفق [الخطة التفصيلية](../plans/phase-1-foundation-and-guardrails.md).
+   - مقسم إلى وحدات منطقية بحدود صارمة، مع نقاط تشغيل منفصلة للمشروع المستهدف: `cmd/api` و`cmd/worker` و`cmd/admin` وفق [الخطة التفصيلية](../archive/plans/phase-1-foundation-and-guardrails.md).
 3. **الفرق عن Clean Architecture الحرفية:**
    - يشترك المشروع مع Clean Architecture في **قاعدة الاعتماد للداخل (Dependency Rule)**، لكنه لا يتبع تقسيمها الطبقي الحرفي (`Entities / UseCases / Interface Adapters / Frameworks`) ولا ينشئ `Interactor/UseCase` منفصلاً لكل عملية، بل ينظم الحزم حول المكونات الوظيفية محاطة بمنافذ ومحولات.
 
@@ -26,7 +26,7 @@
 
 ## 2. حالة التنفيذ الفعلية الحالية (بنيةً وسلوكاً)
 
-> **ملاحظة مواءمة لمشروع sales_backend:** هذه الوثيقة مرجع عام للتحقق المعماري وليست مرجعًا لحالة تنفيذ مخطط آخر. حالة التنفيذ المعتمدة هي [phase-0-contract-alignment.md](../plans/phase-0-contract-alignment.md) وخطط P1–P6.
+> **ملاحظة مواءمة لمشروع sales_backend:** هذه الوثيقة مرجع عام للتحقق المعماري وليست مرجعًا لحالة تنفيذ مخطط آخر. خطة المرحلة 0 محفوظة في [الأرشيف](../archive/plans/phase-0-contract-alignment.md)، وخطط المراحل الأخرى مؤرشفة كذلك.
 
 ---
 

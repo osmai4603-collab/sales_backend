@@ -1,7 +1,7 @@
 # الخطة التنفيذية لمعالجة `ARCH-006` — إصلاح `boundaries_test.go` وتفعيل بوابة الحوكمة المعمارية في CI
 
-> **المرجع التحليلي للمشكلة:** [ARCH-006 في تقرير التدقيق المعماري المستقل](../../analysis/ARCHITECTURE_AUDIT_REPORT.md#arch-006--فشل-بوابة-الحوكمة-المعمارية-في-ci-وقصور-أداة-الفحص-الثابت)  
-> **مراجع تحليلية إضافية:** [ضوابط Modular Monolith (§4)](../../MODULAR_MONOLITH_AND_DDD_GOVERNANCE.md#4-كيف-تنفذ-اختبارات-المعمارية-آليا-architecture-tests)  
+> **المرجع التحليلي للمشكلة:** [ARCH-006 في تقرير التدقيق المعماري المستقل](../../../analysis/ARCHITECTURE_AUDIT_REPORT.md#arch-006--فشل-بوابة-الحوكمة-المعمارية-في-ci-وقصور-أداة-الفحص-الثابت)  
+> **مراجع تحليلية إضافية:** [ضوابط Modular Monolith (§4)](../../../MODULAR_MONOLITH_AND_DDD_GOVERNANCE.md#4-كيف-تنفذ-اختبارات-المعمارية-آليا-architecture-tests)  
 > **الأولوية:** `P1` | **الخطورة:** `Medium` | **مؤشر المخاطرة:** `15 / 25` | **الجهد المقدر:** `S`  
 > **الاعتماديات المسبقة:** تنفيذ [ARCH-001](./ARCH-001-table-ownership-and-sql-boundaries.md)، [ARCH-002](./ARCH-002-integration-sink-isolation.md)، و[ARCH-003](./ARCH-003-dual-implementations-and-root-purity.md) قبل فرض البوابة أو بالتوازي مع إصلاح الأداة.
 

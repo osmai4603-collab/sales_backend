@@ -1,7 +1,7 @@
 # الخطة التنفيذية لمعالجة `ARCH-010` — مواءمة التوثيق المعماري مع التنفيذ الفعلي وإغلاق فجوة الحوكمة
 
-> **المرجع التحليلي للمشكلة:** [ARCH-010 في تقرير التدقيق المعماري المستقل](../../analysis/ARCHITECTURE_AUDIT_REPORT.md#arch-010--انحراف-حاد-بين-التوثيق-المعماري-والتنفيذ-الفعلي-documentation-to-code-drift)  
-> **مراجع تحليلية إضافية:** [حوكمة Modular Monolith](../../MODULAR_MONOLITH_AND_DDD_GOVERNANCE.md) | [جدول حالة الوحدات](../../analysis/MODULAR_MONOLITH_AND_DDD_MODULE_ANALYSIS.md#10-حالة-التنفيذ-الفعلية-implementation-status)  
+> **المرجع التحليلي للمشكلة:** [ARCH-010 في تقرير التدقيق المعماري المستقل](../../../analysis/ARCHITECTURE_AUDIT_REPORT.md#arch-010--انحراف-حاد-بين-التوثيق-المعماري-والتنفيذ-الفعلي-documentation-to-code-drift)  
+> **مراجع تحليلية إضافية:** [حوكمة Modular Monolith](../../../MODULAR_MONOLITH_AND_DDD_GOVERNANCE.md) | [جدول حالة الوحدات](../../../analysis/MODULAR_MONOLITH_AND_DDD_MODULE_ANALYSIS.md#10-حالة-التنفيذ-الفعلية-implementation-status)  
 > **الأولوية:** `P1` | **الخطورة:** `High` | **مؤشر المخاطرة:** `20 / 25` | **الجهد المقدر:** `M`  
 > **الاعتماديات المسبقة:** لا يُغلق `ARCH-010` نهائيًا إلا بعد إتمام [ARCH-001](./ARCH-001-table-ownership-and-sql-boundaries.md)، [ARCH-002](./ARCH-002-integration-sink-isolation.md)، [ARCH-003](./ARCH-003-dual-implementations-and-root-purity.md)، و[ARCH-006](./ARCH-006-ci-architecture-gate-and-ast-check.md).
 
@@ -34,7 +34,7 @@
 
 ### الخطوة 3: تحديث `docs/reports/BR_TRACEABILITY_MATRIX.md` و`docs/README.md`
 
-1. إضافة رابط `ARCHITECTURE_AUDIT_REPORT.md` و`docs/plans/architecture-remediation/README.md` إلى `docs/README.md`.
+1. إضافة رابط `ARCHITECTURE_AUDIT_REPORT.md` و`docs/archive/plans/architecture-remediation/README.md` إلى `docs/README.md`.
 2. مراجعة مصفوفة تتبع قواعد العمل (`BR-*`) للتأكد من عدم تعليم أي قاعدة كـ `Verified` إذا كانت تعتمد على مسار `no-op` أو مسار `in-memory` فقط.
 
 ### الخطوة 4: إزالة تنبيهات الانحراف بعد الإغلاق الكامل

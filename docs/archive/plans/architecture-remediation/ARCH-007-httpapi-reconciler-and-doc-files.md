@@ -1,6 +1,6 @@
 # الخطة التنفيذية لمعالجة `ARCH-007` — تنظيف حدود `httpapi` و`integration/reconciler` وملفات `doc.go` وتوقيع `RecordDelivery`
 
-> **المرجع التحليلي للمشكلة:** [ARCH-007 في تقرير التدقيق المعماري المستقل](../../analysis/ARCHITECTURE_AUDIT_REPORT.md#arch-007--تشوه-حدود-الطبقات-في-httpapi-وintegrationreconciler-وملفات-docgo-تنفيذية)  
+> **المرجع التحليلي للمشكلة:** [ARCH-007 في تقرير التدقيق المعماري المستقل](../../../analysis/ARCHITECTURE_AUDIT_REPORT.md#arch-007--تشوه-حدود-الطبقات-في-httpapi-وintegrationreconciler-وملفات-docgo-تنفيذية)  
 > **الأولوية:** `P2` | **الخطورة:** `Medium` | **مؤشر المخاطرة:** `9 / 25` | **الجهد المقدر:** `M`
 
 ---

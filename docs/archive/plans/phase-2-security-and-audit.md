@@ -1,7 +1,7 @@
 # المرحلة 2: القاعدة الأفقية (`security` + `audit`) وتجهيز قاعدة البيانات (`Phase 2`)
 
-> **المرجع الرئيسي:** [IMPLEMENTATION_PLAN_V1.md](../IMPLEMENTATION_PLAN_V1.md)  
-> **الوحدات المستهدفة:** [14-security.md](../analysis/14-security.md) و[13-audit.md](../analysis/13-audit.md)  
+> **المرجع الرئيسي:** [IMPLEMENTATION_PLAN_V1.md](../../IMPLEMENTATION_PLAN_V1.md)  
+> **الوحدات المستهدفة:** [14-security.md](../../analysis/14-security.md) و[13-audit.md](../../analysis/13-audit.md)  
 > **شروط الدخول:** اكتمال المرحلة 1 واجتياز `boundaries_test.go`.
 
 ---

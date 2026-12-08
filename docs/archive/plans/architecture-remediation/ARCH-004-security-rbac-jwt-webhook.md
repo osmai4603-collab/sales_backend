@@ -1,7 +1,7 @@
 # الخطة التنفيذية لمعالجة `ARCH-004` — حوكمة `security`: RBAC من قاعدة البيانات، أولوية الأدوار، JWT، و`WEBHOOK_SECRET`
 
-> **المرجع التحليلي للمشكلة:** [ARCH-004 في تقرير التدقيق المعماري المستقل](../../analysis/ARCHITECTURE_AUDIT_REPORT.md#arch-004--قصور-معماري-في-security-rbac-ثابت-في-الذاكرة-وتضارب-أولوية-الأدوار-وإهمال-webhook_secret)  
-> **مراجع تحليلية إضافية:** [تحليل وحدة security](../../analysis/14-security.md) | [خطة المرحلة 2](../phase-2-security-and-audit.md)  
+> **المرجع التحليلي للمشكلة:** [ARCH-004 في تقرير التدقيق المعماري المستقل](../../../analysis/ARCHITECTURE_AUDIT_REPORT.md#arch-004--قصور-معماري-في-security-rbac-ثابت-في-الذاكرة-وتضارب-أولوية-الأدوار-وإهمال-webhook_secret)  
+> **مراجع تحليلية إضافية:** [تحليل وحدة security](../../../analysis/14-security.md) | [خطة المرحلة 2](../phase-2-security-and-audit.md)  
 > **الأولوية:** `P1` | **الخطورة:** `High` | **مؤشر المخاطرة:** `16 / 25` | **الجهد المقدر:** `M`
 
 ---

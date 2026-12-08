@@ -1,7 +1,7 @@
 # المرحلة 5: التكامل المحاسبي والتقارير (`Phase 5`)
 
-> **المرجع الرئيسي:** [IMPLEMENTATION_PLAN_V1.md](../IMPLEMENTATION_PLAN_V1.md)  
-> **الوحدات المستهدفة:** [11-integration.md](../analysis/11-integration.md) و[12-sales-reporting.md](../analysis/12-sales-reporting.md)  
+> **المرجع الرئيسي:** [IMPLEMENTATION_PLAN_V1.md](../../IMPLEMENTATION_PLAN_V1.md)  
+> **الوحدات المستهدفة:** [11-integration.md](../../analysis/11-integration.md) و[12-sales-reporting.md](../../analysis/12-sales-reporting.md)  
 > **شروط الدخول:** اكتمال المرحلة 4 وإغلاق بوابات المرحلة 0 (`ordering_key` وعقد الائتمان).
 
 ---

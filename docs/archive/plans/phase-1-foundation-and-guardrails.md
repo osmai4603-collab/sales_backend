@@ -1,6 +1,6 @@
 # المرحلة 1: تأسيس مشروع Go وحواجز المعمارية (`Phase 1`)
 
-> **المرجع الرئيسي:** [IMPLEMENTATION_PLAN_V1.md](../IMPLEMENTATION_PLAN_V1.md)  
+> **المرجع الرئيسي:** [IMPLEMENTATION_PLAN_V1.md](../../IMPLEMENTATION_PLAN_V1.md)  
 > **الهدف:** بناء الهيكل التنفيذي للـ Modular Monolith بلغة Go مع حماية الحدود آليًا قبل كتابة أي منطق تجاري.  
 > **شروط الدخول:** إغلاق مهام المرحلة 0 الأساسية.
 

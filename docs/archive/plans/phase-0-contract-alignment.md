@@ -1,6 +1,9 @@
 # المرحلة 0: حسم عقود التكامل وبوابة ما قبل التنفيذ (`Phase 0`)
 
-> **المرجع الرئيسي:** [IMPLEMENTATION_PLAN_V1.md](../IMPLEMENTATION_PLAN_V1.md)  
+> **الحالة:** مؤرشفة — اكتملت معايير الخروج المسجلة في هذه الخطة.  
+> **المرجع الحالي للخارطة:** [IMPLEMENTATION_PLAN_V1.md](../../IMPLEMENTATION_PLAN_V1.md).  
+> **القرارات والعقود الناتجة:** [سجل ADR](../../architecture/ADR/README.md)، [OpenAPI](../../openapi/v1/openapi.yaml)، و[مصفوفة التتبع](../../reports/BR_TRACEABILITY_MATRIX.md).  
+> **المرجع الرئيسي وقت التنفيذ:** [IMPLEMENTATION_PLAN_V1.md](../../IMPLEMENTATION_PLAN_V1.md)  
 > **الهدف:** إغلاق جميع الثغرات العقدية والتوثيقية مع `accountant_integration` قبل كتابة أي كود تطبيق أو هجرات قاعدة بيانات.  
 > **شروط الدخول (Entry Criteria):** اعتماد المواصفة المعمارية وتحليل الوحدات الـ 14.
 
@@ -60,9 +63,9 @@
 
 - [x] حسم قرار أحداث الدفع/الردود مع `accountant_integration` وتنفيذ ثلاثة تعريفات الحدث في قطاع `sales`؛ اجتاز اختبار `internal/sectors`.
 - [x] تنفيذ عزل نطاق `ordering_key` في lifecycle store وإضافة فهرس `idx_inbox_events_ordering_scope`؛ اجتاز اختبارات ingestion وPostgres.
-- [x] تنفيذ عقد `Credit Exposure Sync` كـ `GET /v1/outbound/customers/{customer_ref}/exposure` مع الجدول الداعم والـ handler؛ تحديد `stale_threshold = 15m` ورفض التحديث المتأخر في [ADR-003](../architecture/ADR/ADR-003-credit-exposure-sync.md).
-- [x] اعتماد `OpenAPI v1.0` والقاموس الموحد في [openapi.yaml](../openapi/v1/openapi.yaml) و[ADR-004](../architecture/ADR/ADR-004-rest-and-state-contract.md).
-- [x] وجود سجل ADR ومصفوفة 76 قاعدة `BR-*` جاهزة في [ADR/README.md](../architecture/ADR/README.md) و[مصفوفة التتبع](../reports/BR_TRACEABILITY_MATRIX.md).
+- [x] تنفيذ عقد `Credit Exposure Sync` كـ `GET /v1/outbound/customers/{customer_ref}/exposure` مع الجدول الداعم والـ handler؛ تحديد `stale_threshold = 15m` ورفض التحديث المتأخر في [ADR-003](../../architecture/ADR/ADR-003-credit-exposure-sync.md).
+- [x] اعتماد `OpenAPI v1.0` والقاموس الموحد في [openapi.yaml](../../openapi/v1/openapi.yaml) و[ADR-004](../../architecture/ADR/ADR-004-rest-and-state-contract.md).
+- [x] وجود سجل ADR ومصفوفة 76 قاعدة `BR-*` جاهزة في [ADR/README.md](../../architecture/ADR/README.md) و[مصفوفة التتبع](../../reports/BR_TRACEABILITY_MATRIX.md).
 
 ## حالة بوابات التنفيذ خارج المستودع
 

@@ -13,13 +13,14 @@
 | **خريطة الوحدات والاعتماديات** | [analysis/MODULAR_MONOLITH_AND_DDD_MODULE_ANALYSIS.md](./analysis/MODULAR_MONOLITH_AND_DDD_MODULE_ANALYSIS.md) | تصنيف الوحدات الـ 14، مخطط الاعتماديات (DAG)، ومخطط تدفق الأحداث |
 | **مواصفات الوحدات التفصيلية** | [analysis/01-customers.md](./analysis/01-customers.md) – [analysis/14-security.md](./analysis/14-security.md) | حدود السياق، اللغة المشتركة، قواعد العمل (`BR-*`)، والضوابط التسعة لكل وحدة |
 | **الخطة التنفيذية الرئيسية** | [IMPLEMENTATION_PLAN_V1.md](./IMPLEMENTATION_PLAN_V1.md) | الخارطة الكلية (`P0`–`P6`) ومعايير الإنجاز العامة |
-| **خطط المراحل التفصيلية** | [plans/phase-0-contract-alignment.md](./plans/phase-0-contract-alignment.md) – [plans/phase-6-acceptance-and-readiness.md](./plans/phase-6-acceptance-and-readiness.md) | الخطوات التفصيلية، الجداول، الواجهات، ومعايير الخروج لكل مرحلة |
+| **سياسة وفهرس الأرشيف** | [archive/README.md](./archive/README.md) | سجل كل الخطط المنقولة، وحالتها كما وردت، وقواعد إعادة التحقق والاستئناف |
+| **أرشيف الخطط التنفيذية** | [المرحلة 0](./archive/plans/phase-0-contract-alignment.md) – [المرحلة 6](./archive/plans/phase-6-acceptance-and-readiness.md) | نسخ تاريخية؛ الأرشفة لا تعني اكتمال المرحلة |
 | **قرارات المعمارية Phase 0** | [architecture/ADR/README.md](./architecture/ADR/README.md) | ADR-001 حتى ADR-005 لعقود التكامل والحالة والقواعد |
 | **عقد API الرسمي المسودة** | [openapi/v1/openapi.yaml](./openapi/v1/openapi.yaml) | مسارات REST والترويسات والقاموس الموحد ولقطة التعرض الائتماني |
 | **مصفوفة تتبع قواعد العمل** | [reports/BR_TRACEABILITY_MATRIX.md](./reports/BR_TRACEABILITY_MATRIX.md) | ربط 76 قاعدة BR بالمصدر وسيناريو القبول والحالة التنفيذية |
 | **مراجع DDD والمعمارية** | [references/README.md](./references/README.md) | فهرس المراجع المعمارية والتنظيمية ومصادرها |
 | **تقرير التدقيق المعماري** | [analysis/ARCHITECTURE_AUDIT_REPORT.md](./analysis/ARCHITECTURE_AUDIT_REPORT.md) | سجل التدقيق المستقل، نقاط الانحراف، وإعادة التحقق الحالية |
-| **خطط المعالجة المعمارية** | [plans/architecture-remediation/README.md](./plans/architecture-remediation/README.md) | خارطة `ARCH-001` – `ARCH-010` والاعتماديات وبوابة الإغلاق |
+| **خطط المعالجة المعمارية** | [archive/plans/architecture-remediation/README.md](./archive/plans/architecture-remediation/README.md) | خارطة `ARCH-001` – `ARCH-010` والاعتماديات وبوابة الإغلاق |
 
 ---
 
@@ -28,6 +29,6 @@
 1. **تفاصيل كل وحدة** (قواعد العمل `BR-*`، الثوابت، والضوابط التسعة) تُعدّل **فقط** في ملف الوحدة المستقل داخل `docs/analysis/XX-<module>.md`.
 2. **الوثيقة الشاملة** (`MODULAR_MONOLITH_AND_DDD_MODULE_ANALYSIS.md`) تحتفظ بالملخص التنفيذي ومخططات الاعتماديات وتدفق الأحداث فقط دون تكرار نصوص الوحدات.
 3. **المجلدات التشغيلية المخططة للمراحل القادمة:**
-   - `docs/plans/`: خطط المراحل التفصيلية ومراجعات التقدم.
+   - `docs/archive/plans/`: خطط التنفيذ المؤرشفة، بما فيها الخطط ذات معايير خروج غير مكتملة.
    - `docs/operations/`: أدلة النشر، المراقبة، النسخ الاحتياطي، والاسترداد (المرحلة 6).
    - `docs/reports/` و`docs/evidences/`: تقارير اختبارات المعمارية، اختبارات القبول، وأدلة التشغيل.
