@@ -190,6 +190,10 @@ func mapOutboxEvent(event outboxEvent) (integration.InboundWireEvent, error) {
 	if err := json.Unmarshal(event.Payload, &sourcePayload); err != nil {
 		return integration.InboundWireEvent{}, fmt.Errorf("decode source payload: %w", err)
 	}
+	sourceEventID, err := uuid.Parse(event.SourceEventID)
+	if err != nil {
+		return integration.InboundWireEvent{}, fmt.Errorf("invalid source event id: %w", err)
+	}
 	var aggregateID uuid.UUID
 	if payload, ok := sourcePayload.(map[string]any); ok {
 		for _, key := range eventAggregateKeys(event.EventType) {
@@ -202,10 +206,10 @@ func mapOutboxEvent(event outboxEvent) (integration.InboundWireEvent, error) {
 		}
 	}
 	if aggregateID == uuid.Nil {
-		aggregateID = event.EventID
+		return integration.InboundWireEvent{}, fmt.Errorf("source payload does not contain an aggregate id")
 	}
 	wire, err := integration.MapEvent(integration.SourceEvent{
-		EventID: event.EventID, EventType: event.EventType, TenantID: event.TenantID, CompanyID: event.CompanyID,
+		EventID: sourceEventID, EventType: event.EventType, TenantID: event.TenantID, CompanyID: event.CompanyID,
 		AggregateID: aggregateID, OccurredAt: event.CreatedAt, EffectiveAt: event.CreatedAt, Payload: sourcePayload,
 	})
 	if err != nil {

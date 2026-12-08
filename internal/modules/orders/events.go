@@ -63,20 +63,7 @@ func RegisterEventListeners(registrar eventbus.HandlerRegistrar) error {
 			if err != nil {
 				return err
 			}
-			_, err = tx.Exec(ctx, `
-				UPDATE sales_orders so
-				SET payment_status=(
-					SELECT CASE
-						WHEN coalesce(sum(pa.allocated_amount),0)>=coalesce(sum(si.total),0) THEN 'Paid'
-						WHEN coalesce(sum(pa.allocated_amount),0)>0 THEN 'Partial'
-						ELSE 'Unpaid'
-					END
-					FROM sales_invoices si
-					LEFT JOIN payment_allocations pa ON pa.invoice_id=si.id
-					WHERE si.order_id=so.id AND si.commercial_status='COMMERCIAL_POSTED'
-				),
-				version=version+1,updated_at=now()
-				WHERE so.id=(SELECT order_id FROM sales_invoices WHERE id=$1)`, invoiceID)
+			_, err = tx.Exec(ctx, updateOrderPaymentStatusSQL, invoiceID, event.TenantID, event.CompanyID)
 			return err
 		},
 	}
@@ -87,6 +74,38 @@ func RegisterEventListeners(registrar eventbus.HandlerRegistrar) error {
 	}
 	return nil
 }
+
+const updateOrderPaymentStatusSQL = `
+	WITH target_order AS (
+		SELECT order_id
+		FROM sales_invoices
+		WHERE id=$1 AND tenant_id=$2 AND company_id=$3
+	),
+	allocation_totals AS (
+		SELECT invoice_id,sum(allocated_amount) AS allocated_total
+		FROM payment_allocations
+		GROUP BY invoice_id
+	),
+	order_totals AS (
+		SELECT si.order_id,
+		       sum(si.total) AS invoice_total,
+		       sum(coalesce(at.allocated_total,0)) AS allocated_total
+		FROM sales_invoices si
+		JOIN target_order target ON target.order_id=si.order_id
+		LEFT JOIN allocation_totals at ON at.invoice_id=si.id
+		WHERE si.tenant_id=$2 AND si.company_id=$3
+		  AND si.commercial_status='COMMERCIAL_POSTED'
+		GROUP BY si.order_id
+	)
+	UPDATE sales_orders so
+	SET payment_status=CASE
+			WHEN totals.invoice_total>0 AND totals.allocated_total>=totals.invoice_total THEN 'Paid'
+			WHEN totals.allocated_total>0 THEN 'Partial'
+			ELSE 'Unpaid'
+		END,
+		version=version+1,updated_at=now()
+	FROM order_totals totals
+	WHERE so.id=totals.order_id AND so.tenant_id=$2 AND so.company_id=$3`
 
 func eventUUID(event eventbus.Event, key string) (uuid.UUID, error) {
 	payload, ok := event.Payload.(map[string]any)

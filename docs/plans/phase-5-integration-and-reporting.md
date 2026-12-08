@@ -28,6 +28,7 @@
      - `CreditNoteIssued` ← `sales.credit_note.issued` (مع `original_invoice_id`)
      - `DebitNoteIssued` ← `sales.debit_note.issued`
      - `AdvanceReceived` ← `sales.advance.received`
+   - تفرض واجهات الإشعارات الدائنة/المدينة بنودًا مرتبطة بأسطر الفاتورة الأصلية؛ تُحفظ البنود ذريًا مع الإشعار لضمان توافق أحداثها مع عقد المحاسبة الذي يشترط السطور والتوازن المالي.
    - فرض قواعد `BR-INT-01..03`:
      - منع `supplier_ref` نهائيًا.
      - التحقق من `company_id` بصيغة `UUID`.

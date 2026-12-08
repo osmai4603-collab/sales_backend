@@ -68,6 +68,9 @@ func main() {
 	if err := invoicing.RegisterReturnApprovalHandler(orderOutbox, orderOutbox, orderAudit); err != nil {
 		log.Fatal(err)
 	}
+	if err := sales_reporting.RegisterProjectionHandlers(orderOutbox); err != nil {
+		log.Fatal(err)
+	}
 	orderService := orders.NewPostgresOrderService(pool, orderOutbox, orderAudit)
 	fulfillmentService := fulfillment.NewPostgresFulfillmentService(pool, orderOutbox, orderAudit)
 	invoicingService := invoicing.NewPostgresInvoicingService(pool, orderOutbox, orderAudit)

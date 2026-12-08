@@ -23,6 +23,7 @@
 | **Invoiceable Quantity** | الكمية المسموح بفوترتها: (الكمية المطلوبة أو المسلمة حسب السياسة) مطروحًا منها المفوتر سابقًا |
 | **Credit Note** | مستند تصحيح/تخفيض مرتبط بفاتورة أصلية (`original_invoice_id`) |
 | **Debit Note** | مستند زيادة مطالبة مالية تجاري |
+| **Invoice Adjustment Line** | كمية من سطر فاتورة أصلي تُستخدم لتفصيل الإشعار الدائن/المدين والتحقق من إجماليه |
 | `COMMERCIAL_POSTED` | قيمة ضمن `commercial_status` تعني اعتماد الفاتورة تجاريًا وجاهزيتها للنشر إلى `integration` — منفصلة تمامًا عن `accounting_status` (`PENDING`, `POSTED`, `PARTIALLY_POSTED`, `RECONCILIATION_REQUIRED`) |
 
 ### 1.3 خريطة السياق (Context Mapping)
@@ -51,7 +52,10 @@
 ### 3.1 الثوابت الأساسية (Invariants)
 
 1. **عدم القابلية للتعديل (Immutability):** الفاتورة التي وصلت حالة `commercial_status = COMMERCIAL_POSTED` لا تُعدل ولا تُحذف؛ التصحيح يتم حصريًا عبر `CreditNote` أو `DebitNote`، بينما يُتتبع الترحيل المحاسبي في حقل مستقل `accounting_status`.
-2. **توازن الحسابات:** لا تُعتمد فاتورة إلا إذا تطابق `subtotal - discount + tax == total` باستخدام `shopspring/decimal`.
+2. **توازن الحسابات:** لا تُعتمد فاتورة أو إشعار إلا إذا تطابق `subtotal - discount + tax == total` باستخدام `shopspring/decimal`.
+3. **تفصيل الإشعار:** يجب أن يحتوي الإشعار الدائن/المدين على سطر واحد على الأقل مرتبط بسطر فاتورة أصلي، وأن تتطابق كمياته وإجمالياته مع بيانات المصدر.
+
+تقبل واجهتا إنشاء الإشعار حقل `lines` بصيغة `[{ "invoice_line_id": "...", "quantity": "..." }]`. تُستخرج الأصناف والوحدات والأسعار والضرائب من الفاتورة الأصلية داخل المعاملة؛ ويجب أن يساوي `total` المرسل مجموع البنود المحسوب. تحفظ البنود في `credit_note_lines` أو `debit_note_lines`.
 
 ### 3.2 قواعد العمل التفصيلية حسب المجال (Business Rules)
 
@@ -64,6 +68,7 @@
 | **BR-INV-05** | لا يجوز أن يتجاوز مجموع مبالغ الإشعارات الدائنة الصادرة على فاتورة صافي قيمة الفاتورة الأصلية | رفض الإشعار الدائن (`ErrCreditExceedsInvoice`) |
 | **BR-INV-06** | تغيير قواعد الربط (`Mapping`) في المحاسبة بعد اعتماد الفاتورة لا يغيّر أثر الفاتورة السابقة بصمت | تثبيت Snapshot المستند عند `Posted` |
 | **BR-INV-07** | لا يستطيع منشئ الفاتورة اعتمادها وترحيلها بنفسه إذا كانت سياسة `SoD` مفعلة | رفض الاعتماد (`ErrSegregationOfDuties`) |
+| **BR-INV-08** | يجب أن ترتبط أسطر الإشعار الدائن/المدين بأسطر الفاتورة الأصلية، وأن يطابق مجموعها قيمة الإشعار؛ ولا تتجاوز الكمية الدائنة الكمية المفوترة | رفض الطلب (`ErrInvalidNoteLines` أو `ErrCreditExceedsInvoice`) |
 
 ---
 
@@ -76,7 +81,7 @@
 | **3. Public APIs** | `CreateInvoice`, `ApproveAndPostInvoice`, `IssueCreditNote`, `IssueDebitNote`, `GetInvoiceSummary` |
 | **4. Dependency Rules** | تعتمد على `orders`, `fulfillment`, `pricing`, `customers`, `security`, `audit` |
 | **5. Acyclic Dependencies** | لا تعتمد على `payments`, `returns`, `integration` |
-| **6. Data Ownership** | `sales_invoices`, `sales_invoice_lines`, `credit_notes`, `debit_notes` |
+| **6. Data Ownership** | `sales_invoices`, `sales_invoice_lines`, `credit_notes`, `credit_note_lines`, `debit_notes`, `debit_note_lines` |
 | **7. Integration Contracts** | `InvoiceCommercialPosted` (`sales.invoice.posted`), `CreditNoteIssued` (`sales.credit_note.issued`), `DebitNoteIssued` (`sales.debit_note.issued`) |
 | **8. Module Testing** | اختبارات الفوترة الجزئية، رفض تجاوز المسلم، منع تعديل الفاتورة المرحلة، وتوازن الإجماليات |
 | **9. Architecture Tests** | عزل `domain/` ومنع استيراد `integration` أو `payments` أو `returns` |

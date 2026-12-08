@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
 )
 
 type SourceEvent struct {
@@ -31,22 +32,28 @@ type FinancialLine struct {
 }
 
 type FinancialPayload struct {
-	Currency          string           `json:"currency,omitempty"`
-	CustomerRef       string           `json:"customer_ref,omitempty"`
-	DocumentID        string           `json:"document_id,omitempty"`
-	OrderID           string           `json:"order_id,omitempty"`
-	DeliveryID        string           `json:"delivery_id,omitempty"`
-	OriginalInvoiceID string           `json:"original_invoice_id,omitempty"`
-	Lines             []FinancialLine  `json:"lines,omitempty"`
-	Taxes             []FinancialTax   `json:"taxes,omitempty"`
-	Discounts         []any            `json:"discounts,omitempty"`
-	Totals            *FinancialTotals `json:"totals,omitempty"`
+	Currency          string              `json:"currency,omitempty"`
+	CustomerRef       string              `json:"customer_ref,omitempty"`
+	DocumentID        string              `json:"document_id,omitempty"`
+	OrderID           string              `json:"order_id,omitempty"`
+	DeliveryID        string              `json:"delivery_id,omitempty"`
+	OriginalInvoiceID string              `json:"original_invoice_id,omitempty"`
+	Lines             []FinancialLine     `json:"lines,omitempty"`
+	Taxes             []FinancialTax      `json:"taxes,omitempty"`
+	Discounts         []FinancialDiscount `json:"discounts,omitempty"`
+	Totals            *FinancialTotals    `json:"totals,omitempty"`
 }
 
 type FinancialTax struct {
 	TaxCode string `json:"tax_code,omitempty"`
 	Rate    string `json:"rate,omitempty"`
 	Amount  string `json:"amount,omitempty"`
+}
+
+type FinancialDiscount struct {
+	LineID string `json:"line_id,omitempty"`
+	Reason string `json:"reason,omitempty"`
+	Amount string `json:"amount,omitempty"`
 }
 
 type FinancialTotals struct {
@@ -160,6 +167,9 @@ func MapEvent(source SourceEvent) (InboundWireEvent, error) {
 			}
 		}
 	}
+	if err := validateFinancialPayload(source.EventType, payload); err != nil {
+		return InboundWireEvent{}, err
+	}
 	orderingKey, err := BuildOrderingKey(source.TenantID.String(), source.CompanyID.String(), source.AggregateID.String())
 	if err != nil {
 		return InboundWireEvent{}, err
@@ -171,10 +181,83 @@ func MapEvent(source SourceEvent) (InboundWireEvent, error) {
 	return InboundWireEvent{
 		EventType: wireType, SchemaVersion: "1.0",
 		TenantID: source.TenantID.String(), CompanyID: source.CompanyID.String(),
-		SourceEventID: sourceEventID.String(),
+		SourceEventID:  sourceEventID.String(),
 		IdempotencyKey: fmt.Sprintf("sales:%s:%s:%s:%s:v1", source.TenantID, source.CompanyID, wireType, sourceEventID),
-		OrderingKey: orderingKey, OccurredAt: source.OccurredAt, EffectiveAt: effective, Payload: payload,
+		OrderingKey:    orderingKey, OccurredAt: source.OccurredAt, EffectiveAt: effective, Payload: payload,
 	}, nil
+}
+
+func validateFinancialPayload(eventType string, payload FinancialPayload) error {
+	if payload.Currency == "" || payload.CustomerRef == "" || payload.DocumentID == "" || payload.Totals == nil {
+		return fmt.Errorf("%s payload requires currency, customer_ref, document_id, and totals", eventType)
+	}
+	if eventType != "AdvanceReceived" && len(payload.Lines) == 0 {
+		return fmt.Errorf("%s payload requires financial lines", eventType)
+	}
+	if eventType == "CreditNoteIssued" && payload.OriginalInvoiceID == "" {
+		return fmt.Errorf("credit note payload requires original_invoice_id")
+	}
+	lineSubtotal := decimal.Zero
+	for index, line := range payload.Lines {
+		quantity, err := decimal.NewFromString(line.Quantity)
+		if err != nil || !quantity.IsPositive() {
+			return fmt.Errorf("%s line %d requires a positive decimal quantity", eventType, index)
+		}
+		unitPrice, err := decimal.NewFromString(line.UnitPrice)
+		if err != nil || unitPrice.IsNegative() {
+			return fmt.Errorf("%s line %d requires a non-negative decimal unit_price", eventType, index)
+		}
+		netAmount, err := decimal.NewFromString(line.NetAmount)
+		if err != nil || netAmount.IsNegative() || !unitPrice.Mul(quantity).Round(4).Equal(netAmount) {
+			return fmt.Errorf("%s line %d has an invalid net_amount", eventType, index)
+		}
+		if line.ItemRef == "" {
+			return fmt.Errorf("%s line %d requires item_ref", eventType, index)
+		}
+		lineSubtotal = lineSubtotal.Add(netAmount)
+	}
+	taxTotal := decimal.Zero
+	for index, tax := range payload.Taxes {
+		amount, err := decimal.NewFromString(tax.Amount)
+		if err != nil || amount.IsNegative() || tax.TaxCode == "" {
+			return fmt.Errorf("%s tax %d requires tax_code and a non-negative decimal amount", eventType, index)
+		}
+		if tax.Rate != "" {
+			rate, err := decimal.NewFromString(tax.Rate)
+			if err != nil || rate.IsNegative() {
+				return fmt.Errorf("%s tax %d has an invalid rate", eventType, index)
+			}
+		}
+		taxTotal = taxTotal.Add(amount)
+	}
+	discountTotal := decimal.Zero
+	for index, discount := range payload.Discounts {
+		amount, err := decimal.NewFromString(discount.Amount)
+		if err != nil || amount.IsNegative() {
+			return fmt.Errorf("%s discount %d requires a non-negative decimal amount", eventType, index)
+		}
+		discountTotal = discountTotal.Add(amount)
+	}
+	subtotal, err := decimal.NewFromString(payload.Totals.Subtotal)
+	if err != nil || (len(payload.Lines) > 0 && !subtotal.Equal(lineSubtotal)) {
+		return fmt.Errorf("%s subtotal does not match financial lines", eventType)
+	}
+	discount, err := decimal.NewFromString(payload.Totals.Discount)
+	if err != nil || !discount.Equal(discountTotal) {
+		return fmt.Errorf("%s discount total does not match discounts", eventType)
+	}
+	tax, err := decimal.NewFromString(payload.Totals.Tax)
+	if err != nil || !tax.Equal(taxTotal) {
+		return fmt.Errorf("%s tax total does not match taxes", eventType)
+	}
+	total, err := decimal.NewFromString(payload.Totals.Total)
+	if err != nil || !subtotal.Sub(discount).Add(tax).Equal(total) {
+		return fmt.Errorf("%s total does not balance", eventType)
+	}
+	if eventType == "AdvanceReceived" && !total.IsPositive() {
+		return fmt.Errorf("advance payload total must be positive")
+	}
+	return nil
 }
 
 func eventDocumentKeys(eventType string) []string {

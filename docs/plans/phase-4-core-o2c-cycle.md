@@ -2,11 +2,12 @@
 
 > **المرجع الرئيسي:** [IMPLEMENTATION_PLAN_V1.md](../IMPLEMENTATION_PLAN_V1.md)  
 > **الوحدات المستهدفة:** [06-orders.md](../analysis/06-orders.md), [07-fulfillment.md](../analysis/07-fulfillment.md), [08-invoicing.md](../analysis/08-invoicing.md), [09-payments.md](../analysis/09-payments.md), [10-returns.md](../analysis/10-returns.md)  
+> **خطة الإكمال المستقلة للفجوات المتبقية:** [phase-4-completion-plan.md](./phase-4-completion-plan.md)
 > **شروط الدخول:** اكتمال المرحلة 3.
 
 ---
 
-## الخطوة 4.1: هجرات قاعدة البيانات (`migrations/0007` – `0011`)
+## الخطوة 4.1: هجرات قاعدة البيانات (`migrations/0007` – `0014`)
 
 1. `0007_orders.sql`:
    - `sales_orders` (تحوي `order_status`, `fulfillment_status`, `invoicing_status`, `payment_status`, `invoicing_policy IN ('ORDERED','DELIVERED')`, `version INT NOT NULL DEFAULT 1`, `totals...`).
@@ -22,6 +23,8 @@
    - قيد Unique على `(tenant_id, company_id, idempotency_key)`.
 5. `0011_returns.sql`:
    - `sales_returns` (`original_invoice_id`, `delivery_id`, `status`, `reason`), `sales_return_lines`.
+6. `0014_invoicing_adjustment_lines.sql`:
+   - `credit_note_lines` و`debit_note_lines` وحقول `discount_total` اللازمة لحفظ تفاصيل الإشعارات الدائنة والمدينة.
 
 ---
 
@@ -84,6 +87,58 @@
 
 ## معايير الخروج (Exit Criteria)
 
-- [ ] اجتياز جميع اختبارات `BR-ORD-*`, `BR-FUL-*`, `BR-INV-*`, `BR-PAY-*`, `BR-RET-*`.
-- [ ] اجتياز اختبارات التزامن (اعتمادان متزامنان، تسليمان متزامنان، تخصيصان متزامنان).
-- [ ] اجتياز `boundaries_test.go` و`go test -race ./...`.
+- [ ] وجود مصفوفة تربط كل قاعدة `BR-ORD-*`, `BR-FUL-*`, `BR-INV-*`, `BR-PAY-*`, `BR-RET-*` باختبار محدد ونتيجته؛ لا تكفي اختبارات الوحدات أو وجود الملفات.
+- [x] تطبيق جميع هجرات `0001`–`0014` (وأي هجرات لاحقة لازمة) على PostgreSQL نظيف، والتحقق من المخطط والقيود الناتجة.
+- [x] اختبارات PostgreSQL تكاملية تثبت إغلاق `pgx.Rows` قبل الاستعلامات اللاحقة في مسارات O2C المختبرة، وتثبت عمل العمليات ضمن `UnitOfWork`.
+- [x] اختبار أهلية يكرر `order_line_id` في الفاتورة ومرجع سطر المصدر في المرتجع، ويثبت أن مجموع الكميات بعد احتساب السابق لا يتجاوز الرصيد المسموح.
+- [x] اختبار تنافسي عبر PostgreSQL لاعتمادين متعارضين، وتسليمين متزامنين، وتخصيصين متزامنين؛ يجب ألا يتجاوز أي مجموع الكمية أو الرصيد التجاري.
+- [x] اختبار PostgreSQL بقائمتي سعر مؤهلتين يثبت اختيار سعر العميل عبر مسار إنشاء الطلب الفعلي.
+- [x] اختبار فاتورة بقيمة `100` وتخصيصين بقيمتي `40` و`60` يثبت أن الحالة تصبح `Paid` دون تكرار إجمالي الفاتورة.
+- [x] اختبار إعادة استخدام `idempotency_key` يثبت عدم إنشاء تحصيل مكرر، والتحقق من قيد التفرد على PostgreSQL.
+- [x] اجتياز `tests/architecture/boundaries_test.go` و`go test ./...` و`go test -race -count=1 ./...` في بيئة تحتوي PostgreSQL مهيأً عبر `DATABASE_URL`.
+- [x] حفظ سجل الأدلة الحالي أدناه، بما فيه إصدار PostgreSQL، نتيجة تطبيق الهجرات، أوامر الاختبار، والقيود المتبقية.
+
+## مصفوفة تتبع قواعد العمل والأدلة الحالية
+
+نتائج الاختبارات المذكورة أدناه من آخر تشغيل ناجح لـ `go test ./...` و`go test -race -count=1 ./...` على PostgreSQL. تعني «جزئي» أن الاختبار يثبت جزءًا من القاعدة فقط؛ ولا يُعد ذلك استيفاءً لمعيار الخروج.
+
+| القاعدة | الاختبار/الدليل | النتيجة |
+|---|---|---|
+| BR-ORD-01 | `TestOrderRequiresAtLeastOneValidLine` | ناجح |
+| BR-ORD-02 | `TestOrderConfirmationAndCancellation` يثبت قفل Snapshot عند التأكيد، ولا يثبت بقاء القيم نفسها بعد تغيير بيانات التسعير | جزئي |
+| BR-ORD-03 | `TestPendingOrderRequiresAllApprovalsBeforeConfirmation` يختبر بوابة الاعتماد فقط؛ لا يختبر قرار محركي التسعير والائتمان وتحويل الطلب إلى Pending | جزئي |
+| BR-ORD-04 | `TestOrderApprovalSoD` | ناجح |
+| BR-ORD-05 | لا يوجد اختبار يمنع تعديل السطور بعد التأكيد | غير مغطى |
+| BR-ORD-06 | `TestOrderConfirmationAndCancellation` | ناجح |
+| BR-ORD-07 | `TestOrderClosesOnlyAfterAllCommercialDimensionsComplete` | ناجح |
+| BR-FUL-01 | `TestDeliveryOverageAndStatus` يرفض التسليم لطلب Draft | ناجح |
+| BR-FUL-02 | `TestDeliveryOverageAndStatus`, `TestPartialDeliveryIsAllowedWithinRemainingQuantity`, `TestPostgresConcurrentDeliveriesRespectOrderedQuantity` | ناجح |
+| BR-FUL-03 | `TestPostgresConcurrentDeliveriesRespectOrderedQuantity` يثبت `DeliveryRecorded` و`DeliveryCompleted` للتسليم الجزئي، و`OrderFulfillmentCompleted` عند اكتمال الطلب | ناجح |
+| BR-FUL-04 | `TestPostgresConcurrentDeliveriesRespectOrderedQuantity` ينشئ صنفًا من نوع `SERVICE` ويسجّل تسليمه | ناجح |
+| BR-FUL-05 | لا يوجد اختبار لمنع تعديل/حذف تسليم مؤكد بعد الفوترة | غير مغطى |
+| BR-INV-01 | `TestInvoiceRequiresPositiveLinesAndOrderedEligibilitySubtractsPriorInvoices` | ناجح |
+| BR-INV-02 | `TestInvoiceTotalsAndDeliveredEligibility` | ناجح |
+| BR-INV-03 | `TestEligibilityAggregatesRepeatedOrderLineReferences`, `TestInvoiceRequiresPositiveLinesAndOrderedEligibilitySubtractsPriorInvoices` | ناجح |
+| BR-INV-04 | `TestPostgresCreateAndPostInvoiceClosesRowsBetweenStatements` يرفض فاتورة أصلية مفقودة وعميلًا غير مطابق | ناجح |
+| BR-INV-05 | `TestPostgresCreateAndPostInvoiceClosesRowsBetweenStatements` يرفض مجموع إشعارات دائنة يتجاوز إجمالي الفاتورة | ناجح |
+| BR-INV-06 | `TestPostgresCreateAndPostInvoiceClosesRowsBetweenStatements` يثبت وجود Snapshot ورفض إعادة الترحيل؛ لا يختبر تغيير Mapping بعد الترحيل | جزئي |
+| BR-INV-07 | `TestPostgresCreateAndPostInvoiceClosesRowsBetweenStatements` يثبت رفض اعتماد منشئ الفاتورة | ناجح |
+| BR-PAY-01 | `TestPaymentAllocationAndRefundLimits` يرفض الحالة والعميل والشركة والعملة غير المطابقة | ناجح |
+| BR-PAY-02 | `TestPaymentIdempotencyAmountAndAllocation`, `TestPostgresConcurrentAllocationsRespectInvoiceBalance` | ناجح |
+| BR-PAY-03 | `TestPaymentAllocationAndRefundLimits` | ناجح |
+| BR-PAY-04 | `TestPostgresConcurrentAllocationsRespectInvoiceBalance` يحفظ دفعة `ADVANCE` دون فاتورة ويتحقق من `AdvanceReceived` في outbox | ناجح |
+| BR-PAY-05 | `TestPaymentAllocationAndRefundLimits` | ناجح |
+| BR-PAY-06 | `TestPostgresConcurrentAllocationsRespectInvoiceBalance` يتحقق أن تسجيل التحصيل لا يغيّر حالة الترحيل المحاسبي للفاتورة | ناجح |
+| BR-RET-01 | `TestReturnRequiresSourceReferenceAndCompletesThroughInspection` يرفض غياب المرجع والسبب | ناجح |
+| BR-RET-02 | `TestReturnStateMachineAndQuantity`, `TestReturnAggregatesRepeatedInvoiceLineReferences` | ناجح |
+| BR-RET-03 | اختبارات حالة المجال، و`TestPostgresReturnWorkflowClosesRowsBetweenStatements` | ناجح |
+| BR-RET-04 | `TestPostgresReturnWorkflowClosesRowsBetweenStatements` يثبت عدم إصدار الإشعار عند الموافقة وإصداره عند الفحص | ناجح |
+| BR-RET-05 | `TestPostgresReturnWorkflowClosesRowsBetweenStatements` يثبت إجمالي الإشعار `49.5` من السعر والخصم والضريبة الأصلية | ناجح |
+
+### سجل التحقق الحالي
+
+- PostgreSQL `18.6`؛ طُبقت الهجرات `0001`–`0014` على قاعدة تحقق نظيفة، وتأكد وجود جداول O2C الأساسية وجداول تفاصيل الإشعارات.
+- نجح `go test ./...` و`go test -race -count=1 ./...` مع `DATABASE_URL` لقاعدة التحقق.
+- اختبارات PostgreSQL شملت التزامن في الاعتماد والتسليم وتخصيص الرصيد، وإعادة مفتاح idempotency، وإنشاء/ترحيل الفاتورة، ومسار المرتجع.
+- `TestPostgresOrderResolvesCustomerPriceListBeforeGlobal` ينشئ قائمتي أسعار فعليتين ويثبت أن مسار إنشاء الطلب يختار سعر العميل حتى مع أولوية رقمية أعلى للقائمة العامة.
+- ما زالت قواعد العمل المصنفة «جزئي» أو «غير مغطى» مانعًا لإغلاق المرحلة أو إعلان جاهزيتها للإنتاج.

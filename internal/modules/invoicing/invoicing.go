@@ -17,6 +17,7 @@ type SalesInvoice = domain.SalesInvoice
 type InvoiceLine = domain.InvoiceLine
 type CreditNote = domain.CreditNote
 type DebitNote = domain.DebitNote
+type InvoiceAdjustmentLine = domain.InvoiceAdjustmentLine
 
 var (
 	ErrInvalidInvoiceLines      = domain.ErrInvalidInvoiceLines
@@ -26,6 +27,7 @@ var (
 	ErrInvoiceImmutable         = domain.ErrInvoiceImmutable
 	ErrMissingOriginalInvoice   = domain.ErrMissingOriginalInvoice
 	ErrCreditExceedsInvoice     = domain.ErrCreditExceedsInvoice
+	ErrInvalidNoteLines         = domain.ErrInvalidNoteLines
 	ErrSegregationOfDuties      = domain.ErrSegregationOfDuties
 )
 
@@ -80,8 +82,17 @@ func (s *invoicingService) ApproveAndPostInvoice(_ context.Context, id, approver
 	return cloneInvoice(i), nil
 }
 func (s *invoicingService) IssueCreditNote(_ context.Context, note *CreditNote, original *SalesInvoice) (*CreditNote, error) {
-	if original == nil || note.OriginalInvoiceID != original.ID || note.CustomerID != original.CustomerID || note.CompanyID != original.CompanyID || note.Total.LessThanOrEqual(decimal.Zero) {
+	if note == nil || original == nil || note.OriginalInvoiceID != original.ID ||
+		note.CustomerID != original.CustomerID || note.CompanyID != original.CompanyID ||
+		note.Total.LessThanOrEqual(decimal.Zero) {
 		return nil, ErrMissingOriginalInvoice
+	}
+	_, _, _, calculatedTotal, err := domain.InvoiceAdjustmentTotals(original, note.Lines, true)
+	if err != nil {
+		return nil, err
+	}
+	if !calculatedTotal.Equal(note.Total) {
+		return nil, ErrInvalidInvoiceTotals
 	}
 	total := decimal.Zero
 	for _, n := range s.credits {
@@ -99,8 +110,21 @@ func (s *invoicingService) IssueCreditNote(_ context.Context, note *CreditNote, 
 	return note, nil
 }
 func (s *invoicingService) IssueDebitNote(_ context.Context, note *DebitNote) (*DebitNote, error) {
-	if note.OriginalInvoiceID == uuid.Nil {
+	if note == nil || note.OriginalInvoiceID == uuid.Nil {
 		return nil, ErrMissingOriginalInvoice
+	}
+	s.mu.RLock()
+	original, ok := s.invoices[note.OriginalInvoiceID]
+	s.mu.RUnlock()
+	if !ok {
+		return nil, ErrMissingOriginalInvoice
+	}
+	_, _, _, calculatedTotal, err := domain.InvoiceAdjustmentTotals(original, note.Lines, false)
+	if err != nil {
+		return nil, err
+	}
+	if !calculatedTotal.Equal(note.Total) {
+		return nil, ErrInvalidInvoiceTotals
 	}
 	s.mu.Lock()
 	s.debits[note.ID] = note

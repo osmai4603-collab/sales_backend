@@ -2,12 +2,16 @@
 package sales_reporting
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/osmai4603-collab/sales_backend/internal/platform/db"
+	"github.com/osmai4603-collab/sales_backend/internal/platform/eventbus"
+	"github.com/shopspring/decimal"
 )
 
 type ReportingQueries struct {
@@ -38,6 +42,7 @@ type CommercialAging struct {
 	InvoiceID   uuid.UUID `json:"invoice_id"`
 	OpenAmount  string    `json:"open_amount"`
 	AsOf        string    `json:"as_of"`
+	AgeDays     int       `json:"age_days"`
 	Operational bool      `json:"operational"`
 	Source      string    `json:"source"`
 }
@@ -46,11 +51,15 @@ func (q ReportingQueries) GetSalesSummary(ctx context.Context, tenantID, company
 	if tenantID == uuid.Nil || companyID == uuid.Nil {
 		return SalesSummary{}, fmt.Errorf("tenant_id and company_id are required")
 	}
+	if from == "" || to == "" || from > to {
+		return SalesSummary{}, fmt.Errorf("valid from and to dates are required")
+	}
 	var amount, quantity string
 	err := q.Pool.QueryRow(ctx, `
 		SELECT COALESCE(SUM(amount)::text,'0'), COALESCE(SUM(quantity)::text,'0')
 		FROM sales_report_projections
-		WHERE tenant_id=$1 AND company_id=$2 AND metric_date BETWEEN $3::date AND $4::date`,
+		WHERE tenant_id=$1 AND company_id=$2 AND projection_type='InvoiceCommercialPosted'
+		  AND metric_date BETWEEN $3::date AND $4::date`,
 		tenantID, companyID, from, to).Scan(&amount, &quantity)
 	if err != nil {
 		return SalesSummary{}, err
@@ -65,11 +74,26 @@ func (q ReportingQueries) GetFulfillmentBacklog(ctx context.Context, tenantID, c
 	}
 	var deliveries, invoices int
 	err := q.Pool.QueryRow(ctx, `
+		WITH confirmed_orders AS (
+			SELECT DISTINCT aggregate_id
+			FROM sales_report_projections
+			WHERE tenant_id=$1 AND company_id=$2
+			  AND projection_type='OrderConfirmed' AND aggregate_id IS NOT NULL
+		)
 		SELECT
-		  COUNT(*) FILTER (WHERE projection_type='sales.delivery.completed'),
-		  COUNT(*) FILTER (WHERE projection_type='sales.invoice.posted')
-		FROM sales_report_projections
-		WHERE tenant_id=$1 AND company_id=$2`, tenantID, companyID).Scan(&deliveries, &invoices)
+		  COUNT(*) FILTER (WHERE NOT EXISTS (
+			SELECT 1 FROM sales_report_projections completed
+			WHERE completed.tenant_id=$1 AND completed.company_id=$2
+			  AND completed.projection_type='OrderFulfillmentCompleted'
+			  AND completed.aggregate_id=confirmed_orders.aggregate_id
+		  )),
+		  COUNT(*) FILTER (WHERE NOT EXISTS (
+			SELECT 1 FROM sales_report_projections invoiced
+			WHERE invoiced.tenant_id=$1 AND invoiced.company_id=$2
+			  AND invoiced.projection_type='InvoiceCommercialPosted'
+			  AND invoiced.payload->>'order_id'=confirmed_orders.aggregate_id::text
+		  ))
+		FROM confirmed_orders`, tenantID, companyID).Scan(&deliveries, &invoices)
 	if err != nil {
 		return FulfillmentBacklog{}, err
 	}
@@ -88,11 +112,40 @@ func (q ReportingQueries) GetCommercialAging(ctx context.Context, tenantID, comp
 		pageSize = 50
 	}
 	rows, err := q.Pool.Query(ctx, `
-		SELECT COALESCE(aggregate_id,'00000000-0000-0000-0000-000000000000'), amount::text,
-		       created_at::text
-		FROM sales_report_projections
-		WHERE tenant_id=$1 AND company_id=$2 AND projection_type='sales.invoice.posted'
-		ORDER BY created_at DESC
+		WITH invoices AS (
+			SELECT aggregate_id AS invoice_id, amount, metric_date, created_at
+			FROM sales_report_projections
+			WHERE tenant_id=$1 AND company_id=$2
+			  AND projection_type='InvoiceCommercialPosted' AND aggregate_id IS NOT NULL
+		),
+		payments AS (
+			SELECT payload->>'invoice_id' AS invoice_id, SUM(amount) AS amount
+			FROM sales_report_projections
+			WHERE tenant_id=$1 AND company_id=$2 AND projection_type='CustomerPaymentRecorded'
+			GROUP BY payload->>'invoice_id'
+		),
+		credits AS (
+			SELECT payload->>'original_invoice_id' AS invoice_id, SUM(amount) AS amount
+			FROM sales_report_projections
+			WHERE tenant_id=$1 AND company_id=$2 AND projection_type='CreditNoteIssued'
+			GROUP BY payload->>'original_invoice_id'
+		),
+		debits AS (
+			SELECT payload->>'original_invoice_id' AS invoice_id, SUM(amount) AS amount
+			FROM sales_report_projections
+			WHERE tenant_id=$1 AND company_id=$2 AND projection_type='DebitNoteIssued'
+			GROUP BY payload->>'original_invoice_id'
+		)
+		SELECT invoices.invoice_id,
+		       (invoices.amount-COALESCE(payments.amount,0)-COALESCE(credits.amount,0)+COALESCE(debits.amount,0))::text,
+		       invoices.created_at::text,
+		       GREATEST(CURRENT_DATE-invoices.metric_date,0)
+		FROM invoices
+		LEFT JOIN payments ON payments.invoice_id=invoices.invoice_id::text
+		LEFT JOIN credits ON credits.invoice_id=invoices.invoice_id::text
+		LEFT JOIN debits ON debits.invoice_id=invoices.invoice_id::text
+		WHERE invoices.amount-COALESCE(payments.amount,0)-COALESCE(credits.amount,0)+COALESCE(debits.amount,0)>0
+		ORDER BY invoices.metric_date,invoices.created_at
 		LIMIT $3 OFFSET $4`, tenantID, companyID, pageSize, (page-1)*pageSize)
 	if err != nil {
 		return nil, err
@@ -101,12 +154,11 @@ func (q ReportingQueries) GetCommercialAging(ctx context.Context, tenantID, comp
 	result := make([]CommercialAging, 0)
 	for rows.Next() {
 		var item CommercialAging
-		var asOf string
-		if err := rows.Scan(&item.InvoiceID, &item.OpenAmount, &asOf); err != nil {
+		if err := rows.Scan(&item.InvoiceID, &item.OpenAmount, &item.AsOf, &item.AgeDays); err != nil {
 			return nil, err
 		}
 		item.TenantID, item.CompanyID = tenantID, companyID
-		item.AsOf, item.Source = asOf, "sales_report_projections"
+		item.Source = "sales_report_projections"
 		item.Operational = true
 		result = append(result, item)
 	}
@@ -140,13 +192,132 @@ func ApplyProjection(ctx context.Context, pool *pgxpool.Pool, event ProjectionEv
 	if tag.RowsAffected() == 0 {
 		return tx.Commit(ctx)
 	}
+	amount, quantity, status, err := projectionMetrics(event.Payload)
+	if err != nil {
+		return err
+	}
 	_, err = tx.Exec(ctx, `
 		INSERT INTO sales_report_projections
-		    (event_id,event_type,tenant_id,company_id,aggregate_id,projection_type,metric_date,payload)
-		VALUES ($1,$2,$3,$4,$5,$2,CURRENT_DATE,$6::jsonb)`,
-		event.EventID, event.EventType, event.TenantID, event.CompanyID, event.AggregateID, event.Payload)
+		    (event_id,event_type,tenant_id,company_id,aggregate_id,projection_type,metric_date,status,amount,quantity,payload)
+		VALUES ($1,$2,$3,$4,$5,$2,CURRENT_DATE,$6,$7::numeric,$8::numeric,$9::jsonb)`,
+		event.EventID, event.EventType, event.TenantID, event.CompanyID, event.AggregateID,
+		status, amount, quantity, event.Payload)
 	if err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+func RegisterProjectionHandlers(registrar eventbus.HandlerRegistrar) error {
+	if registrar == nil {
+		return fmt.Errorf("event handler registrar is required")
+	}
+	eventTypes := []string{
+		"OrderConfirmed", "DeliveryRecorded", "DeliveryCompleted", "OrderFulfillmentCompleted",
+		"InvoiceCommercialPosted", "CustomerPaymentRecorded", "AdvanceReceived", "SalesRefundIssued",
+		"CreditNoteIssued", "DebitNoteIssued", "ReturnApproved", "ReturnInspected", "ReturnCompleted",
+		"ReturnRejected",
+	}
+	for _, eventType := range eventTypes {
+		if err := registrar.RegisterHandler(eventType, projectionHandler); err != nil {
+			return fmt.Errorf("register reporting projection for %s: %w", eventType, err)
+		}
+	}
+	return nil
+}
+
+func projectionHandler(ctx context.Context, tx db.Tx, event eventbus.Event) error {
+	if event.EventID == uuid.Nil || event.TenantID == uuid.Nil || event.CompanyID == uuid.Nil {
+		return fmt.Errorf("reporting event scope is incomplete")
+	}
+	payload, err := json.Marshal(event.Payload)
+	if err != nil {
+		return fmt.Errorf("marshal reporting event %s: %w", event.Type, err)
+	}
+	amount, quantity, status, err := projectionMetrics(payload)
+	if err != nil {
+		return fmt.Errorf("read reporting metrics for %s: %w", event.Type, err)
+	}
+	_, err = tx.Exec(ctx, `
+		WITH marked AS (
+			INSERT INTO processed_reporting_events (event_id)
+			VALUES ($1) ON CONFLICT (event_id) DO NOTHING
+			RETURNING event_id
+		)
+		INSERT INTO sales_report_projections
+		    (event_id,event_type,tenant_id,company_id,aggregate_id,projection_type,metric_date,status,amount,quantity,payload)
+		SELECT $1,$2,$3,$4,$5,$2,CURRENT_DATE,$6,$7::numeric,$8::numeric,$9::jsonb
+		FROM marked`,
+		event.EventID, event.Type, event.TenantID, event.CompanyID, event.AggregateID,
+		status, amount, quantity, payload)
+	if err != nil {
+		return fmt.Errorf("insert sales reporting projection: %w", err)
+	}
+	return nil
+}
+
+func projectionMetrics(payload []byte) (string, string, *string, error) {
+	var value map[string]any
+	decoder := json.NewDecoder(bytes.NewReader(payload))
+	decoder.UseNumber()
+	if err := decoder.Decode(&value); err != nil {
+		return "", "", nil, err
+	}
+	amountValue := value["total"]
+	if amountValue == nil {
+		amountValue = value["amount"]
+	}
+	if totals, ok := value["totals"].(map[string]any); ok && totals["total"] != nil {
+		amountValue = totals["total"]
+	}
+	amount, err := decimalValue(amountValue)
+	if err != nil {
+		return "", "", nil, err
+	}
+	quantity := decimal.Zero
+	lines, _ := value["lines"].([]any)
+	for _, rawLine := range lines {
+		line, ok := rawLine.(map[string]any)
+		if !ok {
+			continue
+		}
+		for _, key := range []string{"quantity", "ordered_quantity", "delivered_quantity"} {
+			if raw := line[key]; raw != nil {
+				part, err := decimalValue(raw)
+				if err != nil {
+					return "", "", nil, err
+				}
+				quantity = quantity.Add(part)
+				break
+			}
+		}
+	}
+	var status *string
+	for _, key := range []string{"status", "commercial_status", "fulfillment_status"} {
+		if raw, ok := value[key].(string); ok && raw != "" {
+			status = &raw
+			break
+		}
+	}
+	return amount.String(), quantity.String(), status, nil
+}
+
+func decimalValue(value any) (decimal.Decimal, error) {
+	if value == nil {
+		return decimal.Zero, nil
+	}
+	var raw string
+	switch typed := value.(type) {
+	case string:
+		raw = typed
+	case json.Number:
+		raw = typed.String()
+	default:
+		return decimal.Zero, fmt.Errorf("financial metric must be a decimal string or number")
+	}
+	parsed, err := decimal.NewFromString(raw)
+	if err != nil {
+		return decimal.Zero, fmt.Errorf("parse decimal metric %q: %w", raw, err)
+	}
+	return parsed, nil
 }

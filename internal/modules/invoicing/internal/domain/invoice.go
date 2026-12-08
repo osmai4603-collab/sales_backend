@@ -15,6 +15,7 @@ var (
 	ErrInvoiceImmutable         = errors.New("posted invoice is immutable")
 	ErrMissingOriginalInvoice   = errors.New("credit note requires a valid original invoice")
 	ErrCreditExceedsInvoice     = errors.New("credit notes exceed original invoice")
+	ErrInvalidNoteLines         = errors.New("credit and debit notes require valid invoice lines")
 	ErrSegregationOfDuties      = errors.New("invoice creator cannot approve the invoice")
 )
 
@@ -50,27 +51,82 @@ type SalesInvoice struct {
 }
 
 type CreditNote struct {
-	ID                uuid.UUID       `json:"id"`
-	TenantID          uuid.UUID       `json:"tenant_id"`
-	CompanyID         uuid.UUID       `json:"company_id"`
-	CustomerID        uuid.UUID       `json:"customer_id"`
-	OriginalInvoiceID uuid.UUID       `json:"original_invoice_id"`
-	CreditNoteNumber  string          `json:"credit_note_number"`
-	Currency          string          `json:"currency"`
-	CommercialStatus  string          `json:"commercial_status"`
-	Total             decimal.Decimal `json:"total"`
+	ID                uuid.UUID               `json:"id"`
+	TenantID          uuid.UUID               `json:"tenant_id"`
+	CompanyID         uuid.UUID               `json:"company_id"`
+	CustomerID        uuid.UUID               `json:"customer_id"`
+	OriginalInvoiceID uuid.UUID               `json:"original_invoice_id"`
+	CreditNoteNumber  string                  `json:"credit_note_number"`
+	Currency          string                  `json:"currency"`
+	CommercialStatus  string                  `json:"commercial_status"`
+	Total             decimal.Decimal         `json:"total"`
+	Lines             []InvoiceAdjustmentLine `json:"lines"`
 }
 
 type DebitNote struct {
-	ID                uuid.UUID       `json:"id"`
-	TenantID          uuid.UUID       `json:"tenant_id"`
-	CompanyID         uuid.UUID       `json:"company_id"`
-	CustomerID        uuid.UUID       `json:"customer_id"`
-	OriginalInvoiceID uuid.UUID       `json:"original_invoice_id"`
-	DebitNoteNumber   string          `json:"debit_note_number"`
-	Currency          string          `json:"currency"`
-	CommercialStatus  string          `json:"commercial_status"`
-	Total             decimal.Decimal `json:"total"`
+	ID                uuid.UUID               `json:"id"`
+	TenantID          uuid.UUID               `json:"tenant_id"`
+	CompanyID         uuid.UUID               `json:"company_id"`
+	CustomerID        uuid.UUID               `json:"customer_id"`
+	OriginalInvoiceID uuid.UUID               `json:"original_invoice_id"`
+	DebitNoteNumber   string                  `json:"debit_note_number"`
+	Currency          string                  `json:"currency"`
+	CommercialStatus  string                  `json:"commercial_status"`
+	Total             decimal.Decimal         `json:"total"`
+	Lines             []InvoiceAdjustmentLine `json:"lines"`
+}
+
+type InvoiceAdjustmentLine struct {
+	InvoiceLineID uuid.UUID       `json:"invoice_line_id"`
+	Quantity      decimal.Decimal `json:"quantity"`
+}
+
+func ValidateInvoiceAdjustmentLines(lines []InvoiceAdjustmentLine) error {
+	if len(lines) == 0 {
+		return ErrInvalidNoteLines
+	}
+	for _, line := range lines {
+		if line.InvoiceLineID == uuid.Nil || line.Quantity.LessThanOrEqual(decimal.Zero) {
+			return ErrInvalidNoteLines
+		}
+	}
+	return nil
+}
+
+func InvoiceAdjustmentTotals(invoice *SalesInvoice, lines []InvoiceAdjustmentLine, credit bool) (
+	subtotal, discount, tax, total decimal.Decimal, err error,
+) {
+	if invoice == nil {
+		return decimal.Zero, decimal.Zero, decimal.Zero, decimal.Zero, ErrMissingOriginalInvoice
+	}
+	if err := ValidateInvoiceAdjustmentLines(lines); err != nil {
+		return decimal.Zero, decimal.Zero, decimal.Zero, decimal.Zero, err
+	}
+	invoiceLines := make(map[uuid.UUID]InvoiceLine, len(invoice.Lines))
+	for _, line := range invoice.Lines {
+		invoiceLines[line.ID] = line
+	}
+	requested := make(map[uuid.UUID]decimal.Decimal, len(lines))
+	for _, line := range lines {
+		requested[line.InvoiceLineID] = requested[line.InvoiceLineID].Add(line.Quantity)
+	}
+	for lineID, quantity := range requested {
+		line, ok := invoiceLines[lineID]
+		if !ok || line.Quantity.LessThanOrEqual(decimal.Zero) {
+			return decimal.Zero, decimal.Zero, decimal.Zero, decimal.Zero, ErrInvalidNoteLines
+		}
+		if credit && quantity.GreaterThan(line.Quantity) {
+			return decimal.Zero, decimal.Zero, decimal.Zero, decimal.Zero, ErrCreditExceedsInvoice
+		}
+		base := quantity.Mul(line.UnitPrice).Round(4)
+		lineDiscount := line.Discount.Div(line.Quantity).Mul(quantity).Round(4)
+		lineTax := line.Tax.Div(line.Quantity).Mul(quantity).Round(4)
+		subtotal = subtotal.Add(base)
+		discount = discount.Add(lineDiscount)
+		tax = tax.Add(lineTax)
+	}
+	total = subtotal.Sub(discount).Add(tax).Round(4)
+	return subtotal, discount, tax, total, nil
 }
 
 func NewSalesInvoice(id, tenant, company, customer, order uuid.UUID, number, currency string, createdBy uuid.UUID, lines []InvoiceLine, subtotal, discount, tax, total decimal.Decimal) (*SalesInvoice, error) {
@@ -90,15 +146,19 @@ func NewSalesInvoice(id, tenant, company, customer, order uuid.UUID, number, cur
 }
 
 func CheckEligibility(policy string, ordered, delivered, previouslyInvoiced map[uuid.UUID]decimal.Decimal, lines []InvoiceLine) error {
+	requested := make(map[uuid.UUID]decimal.Decimal, len(lines))
 	for _, line := range lines {
-		if line.Quantity.LessThanOrEqual(decimal.Zero) {
+		if line.OrderLineID == uuid.Nil || line.Quantity.LessThanOrEqual(decimal.Zero) {
 			return ErrInvalidInvoiceLines
 		}
-		eligible := ordered[line.OrderLineID].Sub(previouslyInvoiced[line.OrderLineID])
+		requested[line.OrderLineID] = requested[line.OrderLineID].Add(line.Quantity)
+	}
+	for orderLineID, quantity := range requested {
+		eligible := ordered[orderLineID].Sub(previouslyInvoiced[orderLineID])
 		if policy == "DELIVERED" {
-			eligible = delivered[line.OrderLineID].Sub(previouslyInvoiced[line.OrderLineID])
+			eligible = delivered[orderLineID].Sub(previouslyInvoiced[orderLineID])
 		}
-		if eligible.LessThan(line.Quantity) {
+		if eligible.LessThan(quantity) {
 			if policy == "DELIVERED" {
 				return ErrExceedsDeliveredQuantity
 			}

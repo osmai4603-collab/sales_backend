@@ -41,6 +41,8 @@ type postgresOrderService struct {
 	audit audit.AuditRecorder
 }
 
+const orderPriceListOrderBy = "(pl.customer_id=$5) DESC NULLS LAST,pl.priority,pl.valid_from DESC"
+
 func NewService(uow db.UnitOfWork, bus eventbus.EventBus, recorder audit.AuditRecorder) *postgresOrderService {
 	return &postgresOrderService{uow: uow, bus: bus, audit: recorder}
 }
@@ -125,7 +127,7 @@ func (s *postgresOrderService) CreateOrder(ctx context.Context, order *SalesOrde
 				  AND pl.currency=$6
 				  AND (pl.customer_id IS NULL OR pl.customer_id=$5)
 				  AND pl.valid_from<=now() AND (pl.valid_to IS NULL OR pl.valid_to>=now())
-				ORDER BY (pl.customer_id=$5) DESC,pl.priority,pl.valid_from DESC LIMIT 1`,
+				ORDER BY `+orderPriceListOrderBy+` LIMIT 1`,
 				line.ProductID, line.UOMID, auth.TenantID, auth.CompanyID, created.CustomerID, created.Currency)
 			if err != nil {
 				return err
@@ -315,8 +317,10 @@ func (s *postgresOrderService) ConfirmOrder(ctx context.Context, id uuid.UUID) (
 			return err
 		}
 		if err := rows.Err(); err != nil {
+			rows.Close()
 			return err
 		}
+		rows.Close()
 		lineRows, err := tx.Query(ctx, `
 			SELECT id,product_id,uom_id,ordered_quantity,delivered_quantity,invoiced_quantity,unit_price,tax_code,net_amount
 			FROM sales_order_lines WHERE order_id=$1`, id)
@@ -332,8 +336,10 @@ func (s *postgresOrderService) ConfirmOrder(ctx context.Context, id uuid.UUID) (
 			o.Lines = append(o.Lines, l)
 		}
 		if err := lineRows.Err(); err != nil {
+			lineRows.Close()
 			return err
 		}
+		lineRows.Close()
 		approvalRows, err := tx.Query(ctx, `
 			SELECT id,approval_type,status,requested_by,coalesce(decided_by,'00000000-0000-0000-0000-000000000000'::uuid)
 			FROM order_approvals WHERE order_id=$1 AND tenant_id=$2 AND company_id=$3 FOR UPDATE`,
@@ -381,10 +387,15 @@ func (s *postgresOrderService) ConfirmOrder(ctx context.Context, id uuid.UUID) (
 			}
 		}
 		if s.bus != nil {
-			if err := s.bus.PublishWithinTx(ctx, tx, eventbus.Event{Type: "OrderConfirmed", TenantID: auth.TenantID, CompanyID: auth.CompanyID, AggregateID: id, Payload: map[string]any{"order_id": id, "tenant_id": auth.TenantID, "company_id": auth.CompanyID}}); err != nil {
+			payload, err := buildOrderWirePayload(ctx, tx, o)
+			if err != nil {
+				return err
+			}
+			if err := s.bus.PublishWithinTx(ctx, tx, eventbus.Event{Type: "OrderConfirmed", TenantID: auth.TenantID, CompanyID: auth.CompanyID, AggregateID: id, Payload: payload}); err != nil {
 				return err
 			}
 		}
+
 		result = cloneOrder(o)
 		return nil
 	})
@@ -392,6 +403,73 @@ func (s *postgresOrderService) ConfirmOrder(ctx context.Context, id uuid.UUID) (
 		return nil, err
 	}
 	return result, nil
+}
+
+func buildOrderWirePayload(ctx context.Context, tx db.Tx, order *SalesOrder) (map[string]any, error) {
+	rows, err := tx.Query(ctx, `
+		SELECT customers.customer_ref,sales_orders.order_number,sales_orders.currency,
+		       sales_order_lines.id,products.item_ref,products.name,sales_order_lines.ordered_quantity,
+		       units_of_measure.code,sales_order_lines.unit_price,sales_order_lines.net_amount,
+		       COALESCE(sales_order_lines.tax_code,''),sales_order_lines.tax_rate,sales_order_lines.line_discount_pct
+		FROM sales_orders
+		JOIN customers ON customers.id=sales_orders.customer_id
+		JOIN sales_order_lines ON sales_order_lines.order_id=sales_orders.id
+		JOIN products ON products.id=sales_order_lines.product_id
+		JOIN units_of_measure ON units_of_measure.id=sales_order_lines.uom_id
+		WHERE sales_orders.id=$1 AND sales_orders.tenant_id=$2 AND sales_orders.company_id=$3
+		ORDER BY sales_order_lines.id`,
+		order.ID, order.TenantID, order.CompanyID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	lines := make([]map[string]string, 0)
+	taxes := make([]map[string]string, 0)
+	discounts := make([]map[string]string, 0)
+	var customerRef, orderNumber, currency string
+	for rows.Next() {
+		var lineID uuid.UUID
+		var itemRef, description, unit, taxCode string
+		var quantity, unitPrice, netAmount, taxRate, discountPct decimal.Decimal
+		if err := rows.Scan(&customerRef, &orderNumber, &currency, &lineID, &itemRef, &description, &quantity,
+			&unit, &unitPrice, &netAmount, &taxCode, &taxRate, &discountPct); err != nil {
+			return nil, err
+		}
+		base := quantity.Mul(unitPrice).Round(4)
+		discount := base.Mul(discountPct).Div(decimal.NewFromInt(100)).Round(4)
+		tax := base.Sub(discount).Mul(taxRate).Div(decimal.NewFromInt(100)).Round(4)
+		if (!tax.IsZero() || !taxRate.IsZero()) && taxCode == "" {
+			return nil, fmt.Errorf("order line %s is missing tax_code", lineID)
+		}
+		if !base.Sub(discount).Equal(netAmount) {
+			return nil, fmt.Errorf("order line %s has inconsistent net amount", lineID)
+		}
+		lines = append(lines, map[string]string{
+			"line_id": lineID.String(), "item_ref": itemRef, "description": description,
+			"quantity": quantity.String(), "unit": unit, "unit_price": unitPrice.String(),
+			"net_amount": base.String(),
+		})
+		if !tax.IsZero() || !taxRate.IsZero() {
+			taxes = append(taxes, map[string]string{
+				"tax_code": taxCode, "rate": taxRate.Div(decimal.NewFromInt(100)).String(), "amount": tax.String(),
+			})
+		}
+		if !discount.IsZero() {
+			discounts = append(discounts, map[string]string{"line_id": lineID.String(), "amount": discount.String()})
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(lines) == 0 || customerRef == "" || orderNumber == "" || currency == "" {
+		return nil, fmt.Errorf("order wire payload requires customer, document, currency, and lines")
+	}
+	return map[string]any{
+		"order_id": order.ID.String(), "document_id": orderNumber, "customer_ref": customerRef,
+		"currency": currency, "lines": lines, "taxes": taxes, "discounts": discounts,
+		"subtotal": order.Subtotal.String(), "discount": order.DiscountTotal.String(),
+		"tax": order.TaxTotal.String(), "total": order.Total.String(),
+	}, nil
 }
 
 func (s *postgresOrderService) ApproveOrder(ctx context.Context, id uuid.UUID, approvalType string, requester, approver uuid.UUID) (*SalesOrder, error) {
@@ -453,6 +531,11 @@ func (s *postgresOrderService) CancelOrder(ctx context.Context, id uuid.UUID) (*
 			&o.Subtotal, &o.DiscountTotal, &o.TaxTotal, &o.Total, &o.InvoicingPolicy); err != nil {
 			return err
 		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return err
+		}
+		rows.Close()
 		before := o.OrderStatus
 		if err := o.Cancel(); err != nil {
 			return err

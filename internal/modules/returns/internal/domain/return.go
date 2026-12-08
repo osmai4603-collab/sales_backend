@@ -43,6 +43,7 @@ func NewSalesReturn(id, tenant, company, invoice, delivery uuid.UUID, number, re
 	if reason == "" || len(lines) == 0 {
 		return nil, ErrMissingReturnReference
 	}
+	requested := make(map[uuid.UUID]decimal.Decimal, len(lines))
 	for _, line := range lines {
 		if line.Quantity.LessThanOrEqual(decimal.Zero) {
 			return nil, ErrExceedsReturnableQuantity
@@ -54,8 +55,11 @@ func NewSalesReturn(id, tenant, company, invoice, delivery uuid.UUID, number, re
 		if referenceID == uuid.Nil {
 			return nil, ErrMissingReturnReference
 		}
+		requested[referenceID] = requested[referenceID].Add(line.Quantity)
+	}
+	for referenceID, quantity := range requested {
 		available := returnable[referenceID].Sub(previouslyReturned[referenceID])
-		if line.Quantity.GreaterThan(available) {
+		if quantity.GreaterThan(available) {
 			return nil, ErrExceedsReturnableQuantity
 		}
 	}

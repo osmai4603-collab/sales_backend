@@ -85,6 +85,11 @@ func (s *postgresReturnsService) RequestReturn(ctx context.Context, ret *SalesRe
 					taxRates[id] = tax.Mul(decimal.NewFromInt(100)).Div(taxable)
 				}
 			}
+			if err := rows.Err(); err != nil {
+				rows.Close()
+				return err
+			}
+			rows.Close()
 			priorRows, err := tx.Query(ctx, `
 				SELECT srl.invoice_line_id,coalesce(sum(srl.quantity),0)
 				FROM sales_return_lines srl
@@ -104,8 +109,10 @@ func (s *postgresReturnsService) RequestReturn(ctx context.Context, ret *SalesRe
 				previousQty[id] = qty
 			}
 			if err := priorRows.Err(); err != nil {
+				priorRows.Close()
 				return err
 			}
+			priorRows.Close()
 		} else {
 			rows, err := tx.Query(ctx, `
 				SELECT dl.order_line_id,dl.quantity,sol.unit_price,sol.line_discount_pct,sol.tax_rate
@@ -129,8 +136,10 @@ func (s *postgresReturnsService) RequestReturn(ctx context.Context, ret *SalesRe
 				taxRates[id] = taxRate
 			}
 			if err := rows.Err(); err != nil {
+				rows.Close()
 				return err
 			}
+			rows.Close()
 			priorRows, err := tx.Query(ctx, `
 				SELECT srl.order_line_id,coalesce(sum(srl.quantity),0)
 				FROM sales_return_lines srl
@@ -150,8 +159,10 @@ func (s *postgresReturnsService) RequestReturn(ctx context.Context, ret *SalesRe
 				previousQty[id] = qty
 			}
 			if err := priorRows.Err(); err != nil {
+				priorRows.Close()
 				return err
 			}
+			priorRows.Close()
 		}
 		created, err := returndomain.NewSalesReturn(ret.ID, auth.TenantID, auth.CompanyID, ret.OriginalInvoiceID, ret.DeliveryID,
 			ret.ReturnNumber, ret.Reason, ret.Lines, returnableQty, previousQty)
@@ -227,6 +238,11 @@ func (s *postgresReturnsService) ApproveReturn(ctx context.Context, id uuid.UUID
 		if err := rows.Scan(&r.Status, &r.Reason, &r.OriginalInvoiceID, &r.DeliveryID, &r.ReturnNumber); err != nil {
 			return err
 		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return err
+		}
+		rows.Close()
 		if err := rApprove(r); err != nil {
 			return err
 		}
@@ -276,6 +292,11 @@ func (s *postgresReturnsService) InspectReturn(ctx context.Context, id uuid.UUID
 		if err := rows.Scan(&r.Status, &r.Reason, &r.OriginalInvoiceID, &r.DeliveryID, &r.ReturnNumber); err != nil {
 			return err
 		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return err
+		}
+		rows.Close()
 		if r.Status != "Approved" {
 			return ErrInvalidReturnTransition
 		}
@@ -331,6 +352,11 @@ func (s *postgresReturnsService) RejectReturn(ctx context.Context, id uuid.UUID)
 		if err := rows.Scan(&r.Status, &r.Reason, &r.OriginalInvoiceID, &r.DeliveryID, &r.ReturnNumber); err != nil {
 			return err
 		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return err
+		}
+		rows.Close()
 		before := r.Status
 		if before != "Requested" && before != "Approved" && before != "Inspected" {
 			return ErrInvalidReturnTransition

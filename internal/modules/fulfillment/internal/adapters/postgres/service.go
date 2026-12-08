@@ -65,6 +65,11 @@ func (s *postgresFulfillmentService) RecordDelivery(ctx context.Context, orderID
 		if err := rows.Scan(&confirmedStatus); err != nil {
 			return err
 		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return err
+		}
+		rows.Close()
 		if confirmedStatus != "Confirmed" {
 			return ErrOrderNotConfirmed
 		}
@@ -122,6 +127,11 @@ func (s *postgresFulfillmentService) RecordDelivery(ctx context.Context, orderID
 				return err
 			}
 		}
+		if err := statusRows.Err(); err != nil {
+			statusRows.Close()
+			return err
+		}
+		statusRows.Close()
 		fulfillmentStatus := "Partial"
 		if remaining == 0 {
 			fulfillmentStatus = "Completed"
@@ -138,9 +148,13 @@ func (s *postgresFulfillmentService) RecordDelivery(ctx context.Context, orderID
 			}
 		}
 		if s.bus != nil {
+			payload, err := buildDeliveryWirePayload(ctx, tx, created)
+			if err != nil {
+				return err
+			}
 			events := []eventbus.Event{
 				{Type: "DeliveryRecorded", TenantID: auth.TenantID, CompanyID: auth.CompanyID, AggregateID: created.ID, Payload: map[string]any{"order_id": orderID, "delivery_id": created.ID, "fulfillment_status": fulfillmentStatus}},
-				{Type: "DeliveryCompleted", TenantID: auth.TenantID, CompanyID: auth.CompanyID, AggregateID: created.ID, Payload: map[string]any{"order_id": orderID, "delivery_id": created.ID}},
+				{Type: "DeliveryCompleted", TenantID: auth.TenantID, CompanyID: auth.CompanyID, AggregateID: created.ID, Payload: payload},
 			}
 			if remaining == 0 {
 				events = append(events, eventbus.Event{Type: "OrderFulfillmentCompleted", TenantID: auth.TenantID, CompanyID: auth.CompanyID, AggregateID: orderID, Payload: map[string]any{"order_id": orderID}})
@@ -158,17 +172,95 @@ func (s *postgresFulfillmentService) RecordDelivery(ctx context.Context, orderID
 	return result, nil
 }
 
+func buildDeliveryWirePayload(ctx context.Context, tx db.Tx, delivery *Delivery) (map[string]any, error) {
+	rows, err := tx.Query(ctx, `
+		SELECT customers.customer_ref,deliveries.delivery_number,sales_orders.order_number,sales_orders.currency,
+		       delivery_lines.id,products.item_ref,products.name,delivery_lines.quantity,units_of_measure.code,
+		       sales_order_lines.unit_price,sales_order_lines.line_discount_pct,sales_order_lines.tax_rate,
+		       COALESCE(sales_order_lines.tax_code,'')
+		FROM deliveries
+		JOIN sales_orders ON sales_orders.id=deliveries.order_id
+		JOIN customers ON customers.id=sales_orders.customer_id
+		JOIN delivery_lines ON delivery_lines.delivery_id=deliveries.id
+		JOIN sales_order_lines ON sales_order_lines.id=delivery_lines.order_line_id
+		JOIN products ON products.id=sales_order_lines.product_id
+		JOIN units_of_measure ON units_of_measure.id=sales_order_lines.uom_id
+		WHERE deliveries.id=$1 AND deliveries.tenant_id=$2 AND deliveries.company_id=$3
+		ORDER BY delivery_lines.id`,
+		delivery.ID, delivery.TenantID, delivery.CompanyID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	lines := make([]map[string]string, 0)
+	taxes := make([]map[string]string, 0)
+	discounts := make([]map[string]string, 0)
+	var customerRef, deliveryNumber, orderNumber, currency string
+	subtotal, discountTotal, taxTotal := decimal.Zero, decimal.Zero, decimal.Zero
+	for rows.Next() {
+		var lineID uuid.UUID
+		var itemRef, description, unit, taxCode string
+		var quantity, unitPrice, discountPct, taxRate decimal.Decimal
+		if err := rows.Scan(&customerRef, &deliveryNumber, &orderNumber, &currency, &lineID,
+			&itemRef, &description, &quantity, &unit, &unitPrice, &discountPct, &taxRate, &taxCode); err != nil {
+			return nil, err
+		}
+		base := quantity.Mul(unitPrice).Round(4)
+		discount := base.Mul(discountPct).Div(decimal.NewFromInt(100)).Round(4)
+		netAmount := base.Sub(discount)
+		tax := netAmount.Mul(taxRate).Div(decimal.NewFromInt(100)).Round(4)
+		if (!tax.IsZero() || !taxRate.IsZero()) && taxCode == "" {
+			return nil, fmt.Errorf("delivery line %s is missing tax_code", lineID)
+		}
+		subtotal = subtotal.Add(base)
+		discountTotal = discountTotal.Add(discount)
+		taxTotal = taxTotal.Add(tax)
+		lines = append(lines, map[string]string{
+			"line_id": lineID.String(), "item_ref": itemRef, "description": description,
+			"quantity": quantity.String(), "unit": unit, "unit_price": unitPrice.String(),
+			"net_amount": base.String(),
+		})
+		if !tax.IsZero() || !taxRate.IsZero() {
+			taxes = append(taxes, map[string]string{
+				"tax_code": taxCode, "rate": taxRate.Div(decimal.NewFromInt(100)).String(), "amount": tax.String(),
+			})
+		}
+		if !discount.IsZero() {
+			discounts = append(discounts, map[string]string{"line_id": lineID.String(), "amount": discount.String()})
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(lines) == 0 || customerRef == "" || deliveryNumber == "" || currency == "" {
+		return nil, fmt.Errorf("delivery wire payload requires customer, document, currency, and lines")
+	}
+	total := subtotal.Sub(discountTotal).Add(taxTotal)
+	return map[string]any{
+		"delivery_id": delivery.ID.String(), "order_id": delivery.OrderID.String(),
+		"document_id": deliveryNumber, "customer_ref": customerRef, "currency": currency,
+		"lines": lines, "taxes": taxes, "discounts": discounts,
+		"subtotal": subtotal.String(), "discount": discountTotal.String(),
+		"tax": taxTotal.String(), "total": total.String(),
+	}, nil
+}
+
 func NewDeliveryTransaction(delivery *Delivery, orderID uuid.UUID, auth security.AuthContext, tx db.Tx, ctx context.Context) (*Delivery, error) {
 	if delivery.DeliveryNumber == "" || len(delivery.Lines) == 0 {
 		return nil, ErrOverDeliveryNotAllowed
 	}
-	for _, line := range delivery.Lines {
+	lines := append([]DeliveryLine(nil), delivery.Lines...)
+	for i := range lines {
+		line := &lines[i]
+		if line.ID == uuid.Nil {
+			line.ID = uuid.New()
+		}
 		if line.Quantity.LessThanOrEqual(decimal.Zero) {
 			return nil, ErrOverDeliveryNotAllowed
 		}
 	}
 	return &Delivery{ID: delivery.ID, TenantID: auth.TenantID, CompanyID: auth.CompanyID, OrderID: orderID,
-		DeliveryNumber: delivery.DeliveryNumber, Status: "Recorded", Lines: append([]DeliveryLine(nil), delivery.Lines...)}, nil
+		DeliveryNumber: delivery.DeliveryNumber, Status: "Recorded", Lines: lines}, nil
 }
 
 func (s *postgresFulfillmentService) GetDeliveredSummary(ctx context.Context, orderID uuid.UUID) (map[uuid.UUID]decimal.Decimal, error) {

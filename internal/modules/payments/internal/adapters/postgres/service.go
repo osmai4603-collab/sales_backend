@@ -91,7 +91,7 @@ func (s *postgresPaymentService) record(ctx context.Context, payment *Payment, p
 			return nil
 		}
 		customerRows, err := tx.Query(ctx, `
-			SELECT default_currency FROM customers
+			SELECT default_currency,customer_ref FROM customers
 			WHERE id=$1 AND tenant_id=$2 AND company_id=$3 AND status='Active'`,
 			created.CustomerID, auth.TenantID, auth.CompanyID)
 		if err != nil {
@@ -101,8 +101,8 @@ func (s *postgresPaymentService) record(ctx context.Context, payment *Payment, p
 			customerRows.Close()
 			return ErrInvalidAllocationTarget
 		}
-		var customerCurrency string
-		if err := customerRows.Scan(&customerCurrency); err != nil {
+		var customerCurrency, customerRef string
+		if err := customerRows.Scan(&customerCurrency, &customerRef); err != nil {
 			customerRows.Close()
 			return err
 		}
@@ -119,7 +119,7 @@ func (s *postgresPaymentService) record(ctx context.Context, payment *Payment, p
 			}
 		}
 		if created.PaymentType == "ADVANCE" && s.bus != nil {
-			if err := s.bus.PublishWithinTx(ctx, tx, eventbus.Event{Type: "AdvanceReceived", TenantID: auth.TenantID, CompanyID: auth.CompanyID, AggregateID: created.ID, Payload: map[string]any{"payment_id": created.ID, "amount": created.Amount.String(), "currency": created.Currency}}); err != nil {
+			if err := s.bus.PublishWithinTx(ctx, tx, eventbus.Event{Type: "AdvanceReceived", TenantID: auth.TenantID, CompanyID: auth.CompanyID, AggregateID: created.ID, Payload: map[string]any{"payment_id": created.ID, "document_id": created.ID.String(), "customer_ref": customerRef, "amount": created.Amount.String(), "currency": created.Currency}}); err != nil {
 				return err
 			}
 		}
@@ -161,6 +161,11 @@ func (s *postgresPaymentService) AllocatePayment(ctx context.Context, paymentID,
 		if err := payRows.Scan(&p.ID, &p.CustomerID, &p.CompanyID, &p.PaymentType, &p.Amount, &p.Currency); err != nil {
 			return err
 		}
+		if err := payRows.Err(); err != nil {
+			payRows.Close()
+			return err
+		}
+		payRows.Close()
 		invoiceRows, err := tx.Query(ctx, `
 			SELECT customer_id,company_id,currency,commercial_status,total
 			FROM sales_invoices WHERE id=$1 AND tenant_id=$2 AND company_id=$3 FOR UPDATE`,
@@ -178,6 +183,11 @@ func (s *postgresPaymentService) AllocatePayment(ctx context.Context, paymentID,
 		if err := invoiceRows.Scan(&invCustomer, &invCompany, &invCurrency, &commercial, &total); err != nil {
 			return err
 		}
+		if err := invoiceRows.Err(); err != nil {
+			invoiceRows.Close()
+			return err
+		}
+		invoiceRows.Close()
 		allocatedRows, err := tx.Query(ctx, `SELECT coalesce(sum(allocated_amount),0) FROM payment_allocations WHERE invoice_id=$1`, invoiceID)
 		if err != nil {
 			return err
@@ -189,6 +199,11 @@ func (s *postgresPaymentService) AllocatePayment(ctx context.Context, paymentID,
 				return err
 			}
 		}
+		if err := allocatedRows.Err(); err != nil {
+			allocatedRows.Close()
+			return err
+		}
+		allocatedRows.Close()
 		open := total.Sub(invoiceAllocated)
 		paymentTotalRows, err := tx.Query(ctx, `SELECT coalesce(sum(allocated_amount),0) FROM payment_allocations WHERE payment_id=$1`, paymentID)
 		if err != nil {
@@ -201,6 +216,11 @@ func (s *postgresPaymentService) AllocatePayment(ctx context.Context, paymentID,
 				return err
 			}
 		}
+		if err := paymentTotalRows.Err(); err != nil {
+			paymentTotalRows.Close()
+			return err
+		}
+		paymentTotalRows.Close()
 		if err := p.Allocate(allocationID, invoiceID, invCustomer, invCompany, invCurrency, commercial, open, amount); err != nil {
 			return err
 		}

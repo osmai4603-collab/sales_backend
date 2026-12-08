@@ -8,7 +8,6 @@ import (
 	"sync"
 
 	"github.com/google/uuid"
-	"github.com/shopspring/decimal"
 
 	"github.com/osmai4603-collab/sales_backend/internal/platform/db"
 )
@@ -53,6 +52,12 @@ func (b *OutboxEventBus) RegisterHandler(eventType string, handler Handler) erro
 
 func (b *OutboxEventBus) PublishWithinTx(ctx context.Context, tx db.Tx, events ...Event) error {
 	for _, event := range events {
+		if event.EventID == uuid.Nil {
+			event.EventID = uuid.New()
+		}
+		if event.AggregateID == uuid.Nil {
+			event.AggregateID = event.EventID
+		}
 		b.mu.RLock()
 		handlers := append([]Handler(nil), b.handlers[event.Type]...)
 		b.mu.RUnlock()
@@ -64,12 +69,6 @@ func (b *OutboxEventBus) PublishWithinTx(ctx context.Context, tx db.Tx, events .
 		payload, err := json.Marshal(event.Payload)
 		if err != nil {
 			return fmt.Errorf("marshal event %q: %w", event.Type, err)
-		}
-		if event.EventID == uuid.Nil {
-			event.EventID = uuid.New()
-		}
-		if event.AggregateID == uuid.Nil {
-			event.AggregateID = event.EventID
 		}
 		tenant := event.TenantID.String()
 		company := event.CompanyID.String()
@@ -108,26 +107,6 @@ func (b *OutboxEventBus) PublishWithinTx(ctx context.Context, tx db.Tx, events .
 				return fmt.Errorf("insert integration outbox event %q: %w", event.Type, err)
 			}
 		}
-		if _, err := tx.Exec(ctx, `
-			WITH marked AS (
-				INSERT INTO processed_reporting_events (event_id)
-				VALUES ($1)
-				ON CONFLICT (event_id) DO NOTHING
-				RETURNING event_id
-			)
-			INSERT INTO sales_report_projections
-			    (event_id, event_type, tenant_id, company_id, aggregate_id, projection_type, metric_date, status, amount, quantity, payload)
-			SELECT $1, $2, $3, $4, $5, $6, CURRENT_DATE,
-			       COALESCE($7, NULL),
-			       COALESCE(NULLIF($8,'')::numeric,0),
-			       COALESCE(NULLIF($9,'')::numeric,0),
-			       $10::jsonb
-			FROM marked`,
-			event.EventID, event.Type, event.TenantID, event.CompanyID, event.AggregateID,
-			event.Type, projectionStatus(payload), projectionAmount(payload), projectionQuantity(payload), payload,
-		); err != nil {
-			return fmt.Errorf("insert sales report projection event %q: %w", event.Type, err)
-		}
 	}
 	return nil
 }
@@ -135,67 +114,9 @@ func (b *OutboxEventBus) PublishWithinTx(ctx context.Context, tx db.Tx, events .
 func isIntegrationEvent(eventType string) bool {
 	switch eventType {
 	case "OrderConfirmed", "DeliveryCompleted", "InvoiceCommercialPosted",
-		"CreditNoteIssued", "DebitNoteIssued", "AdvanceReceived", "CustomerPaymentRecorded", "SalesRefundIssued":
+		"CreditNoteIssued", "DebitNoteIssued", "AdvanceReceived":
 		return true
 	default:
 		return false
 	}
-}
-
-func projectionStatus(payload []byte) *string {
-	var value map[string]any
-	if json.Unmarshal(payload, &value) != nil {
-		return nil
-	}
-	for _, key := range []string{"status", "commercial_status"} {
-		if raw, ok := value[key].(string); ok && raw != "" {
-			return &raw
-		}
-	}
-	return nil
-}
-
-func projectionAmount(payload []byte) string {
-	var value map[string]any
-	if json.Unmarshal(payload, &value) != nil {
-		return "0"
-	}
-	for _, key := range []string{"total", "amount", "Total", "Amount"} {
-		if raw, ok := value[key]; ok {
-			return fmt.Sprint(raw)
-		}
-	}
-	if totals, ok := value["totals"].(map[string]any); ok {
-		if raw, ok := totals["total"]; ok {
-			return fmt.Sprint(raw)
-		}
-	}
-	return "0"
-}
-
-func projectionQuantity(payload []byte) string {
-	var value map[string]any
-	if json.Unmarshal(payload, &value) != nil {
-		return "0"
-	}
-	lines, ok := value["lines"].([]any)
-	if !ok {
-		return "0"
-	}
-	total := decimal.Zero
-	for _, rawLine := range lines {
-		line, ok := rawLine.(map[string]any)
-		if !ok {
-			continue
-		}
-		for _, key := range []string{"quantity", "ordered_quantity", "delivered_quantity"} {
-			if raw, ok := line[key]; ok {
-				if quantity, err := decimal.NewFromString(fmt.Sprint(raw)); err == nil {
-					total = total.Add(quantity)
-				}
-				break
-			}
-		}
-	}
-	return total.String()
 }
