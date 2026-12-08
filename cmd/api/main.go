@@ -7,9 +7,12 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"strconv"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/osmai4603-collab/sales_backend/configs"
+	"github.com/osmai4603-collab/sales_backend/internal/modules/audit"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/catalog"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/customers"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/fulfillment"
@@ -19,9 +22,11 @@ import (
 	"github.com/osmai4603-collab/sales_backend/internal/modules/pricing"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/quotations"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/returns"
+	"github.com/osmai4603-collab/sales_backend/internal/modules/sales_reporting"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/security"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/clock"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/db"
+	"github.com/osmai4603-collab/sales_backend/internal/platform/eventbus"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/server"
 	"github.com/shopspring/decimal"
 )
@@ -55,11 +60,20 @@ func main() {
 	catalogService := catalog.NewCatalogService()
 	pricingEngine := pricing.NewPricingEngine()
 	quotationService := quotations.NewQuotationService(clock.SystemClock{})
-	orderService := orders.NewOrderService()
-	fulfillmentService := fulfillment.NewFulfillmentService()
-	invoicingService := invoicing.NewInvoicingService()
-	paymentService := payments.NewPaymentService()
-	returnsService := returns.NewReturnsService()
+	orderAudit := audit.NewPostgresRecorder(pool.Raw())
+	orderOutbox := eventbus.New()
+	if err := orders.RegisterEventListeners(orderOutbox); err != nil {
+		log.Fatal(err)
+	}
+	if err := invoicing.RegisterReturnApprovalHandler(orderOutbox, orderOutbox, orderAudit); err != nil {
+		log.Fatal(err)
+	}
+	orderService := orders.NewPostgresOrderService(pool, orderOutbox, orderAudit)
+	fulfillmentService := fulfillment.NewPostgresFulfillmentService(pool, orderOutbox, orderAudit)
+	invoicingService := invoicing.NewPostgresInvoicingService(pool, orderOutbox, orderAudit)
+	paymentService := payments.NewPostgresPaymentService(pool, orderOutbox, orderAudit)
+	returnsService := returns.NewPostgresReturnsService(pool, orderOutbox, orderAudit)
+	reportingQueries := sales_reporting.ReportingQueries{Pool: pool.Raw()}
 
 	httpServer.HandleFunc("POST /api/v1/customers", func(w http.ResponseWriter, r *http.Request) {
 		var input customers.CreateCustomer
@@ -384,15 +398,12 @@ func main() {
 		writeJSON(w, http.StatusCreated, created)
 	})
 	httpServer.HandleFunc("POST /api/v1/refunds", func(w http.ResponseWriter, r *http.Request) {
-		var input struct {
-			Refund     payments.Refund `json:"refund"`
-			Refundable decimal.Decimal `json:"refundable"`
-		}
+		var input payments.Refund
 		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		created, err := paymentService.RecordRefund(r.Context(), &input.Refund, input.Refundable)
+		created, err := paymentService.RecordRefund(r.Context(), &input)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusUnprocessableEntity)
 			return
@@ -431,12 +442,88 @@ func main() {
 			http.Error(w, "invalid return id", http.StatusBadRequest)
 			return
 		}
-		inspected, err := returnsService.InspectAndCompleteReturn(r.Context(), id)
+		inspected, err := returnsService.InspectReturn(r.Context(), id)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusConflict)
 			return
 		}
 		writeJSON(w, http.StatusOK, inspected)
+	})
+	httpServer.HandleFunc("POST /api/v1/returns/{id}/complete", func(w http.ResponseWriter, r *http.Request) {
+		id, err := uuid.Parse(r.PathValue("id"))
+		if err != nil {
+			http.Error(w, "invalid return id", http.StatusBadRequest)
+			return
+		}
+		completed, err := returnsService.CompleteReturn(r.Context(), id)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		writeJSON(w, http.StatusOK, completed)
+	})
+	httpServer.HandleFunc("POST /api/v1/returns/{id}/reject", func(w http.ResponseWriter, r *http.Request) {
+		id, err := uuid.Parse(r.PathValue("id"))
+		if err != nil {
+			http.Error(w, "invalid return id", http.StatusBadRequest)
+			return
+		}
+		rejected, err := returnsService.RejectReturn(r.Context(), id)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		writeJSON(w, http.StatusOK, rejected)
+	})
+	httpServer.HandleFunc("GET /api/v1/reports/sales-summary", func(w http.ResponseWriter, r *http.Request) {
+		scope, err := reportingScope(r)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusForbidden)
+			return
+		}
+		from, to := r.URL.Query().Get("from"), r.URL.Query().Get("to")
+		if _, err := time.Parse("2006-01-02", from); err != nil {
+			http.Error(w, "from must be YYYY-MM-DD", http.StatusBadRequest)
+			return
+		}
+		if _, err := time.Parse("2006-01-02", to); err != nil {
+			http.Error(w, "to must be YYYY-MM-DD", http.StatusBadRequest)
+			return
+		}
+		result, err := reportingQueries.GetSalesSummary(r.Context(), scope.TenantID, scope.CompanyID, from, to)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, http.StatusOK, result)
+	})
+	httpServer.HandleFunc("GET /api/v1/reports/fulfillment-backlog", func(w http.ResponseWriter, r *http.Request) {
+		scope, err := reportingScope(r)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusForbidden)
+			return
+		}
+		result, err := reportingQueries.GetFulfillmentBacklog(r.Context(), scope.TenantID, scope.CompanyID)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, http.StatusOK, result)
+	})
+	httpServer.HandleFunc("GET /api/v1/reports/commercial-aging", func(w http.ResponseWriter, r *http.Request) {
+		scope, err := reportingScope(r)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusForbidden)
+			return
+		}
+		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+		pageSize, _ := strconv.Atoi(r.URL.Query().Get("page_size"))
+		result, err := reportingQueries.GetCommercialAging(r.Context(), scope.TenantID, scope.CompanyID, page, pageSize)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, http.StatusOK, result)
 	})
 
 	log.Printf("sales backend API listening on %s", cfg.Addr)
@@ -444,6 +531,16 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+}
+
+func reportingScope(r *http.Request) (security.Scope, error) {
+	if _, ok := security.FromContext(r.Context()); !ok {
+		return security.Scope{}, security.ErrUnauthorized
+	}
+	if err := security.NewAuthorizer().Authorize(r.Context(), "sales.read"); err != nil {
+		return security.Scope{}, err
+	}
+	return security.NewAuthorizer().ExtractScope(r.Context())
 }
 
 func writeJSON(w http.ResponseWriter, status int, value any) {

@@ -8,7 +8,7 @@ import (
 
 func TestOrderConfirmationAndCancellation(t *testing.T) {
 	line := OrderLine{ID: uuid.New(), OrderedQuantity: decimal.NewFromInt(10), UnitPrice: decimal.NewFromInt(5)}
-	o, err := NewSalesOrder(uuid.New(), uuid.New(), uuid.New(), uuid.New(), "O-1", Ordered, []OrderLine{line})
+	o, err := NewSalesOrder(uuid.New(), uuid.New(), uuid.New(), uuid.New(), "O-1", "USD", Ordered, []OrderLine{line})
 	if err != nil {
 		t.Fatal(err)
 	}

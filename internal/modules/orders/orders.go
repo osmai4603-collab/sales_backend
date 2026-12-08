@@ -5,7 +5,11 @@ import (
 	"sync"
 
 	"github.com/google/uuid"
+	"github.com/osmai4603-collab/sales_backend/internal/modules/audit"
+	postgresadapter "github.com/osmai4603-collab/sales_backend/internal/modules/orders/internal/adapters/postgres"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/orders/internal/domain"
+	"github.com/osmai4603-collab/sales_backend/internal/platform/db"
+	"github.com/osmai4603-collab/sales_backend/internal/platform/eventbus"
 )
 
 type OrderStatus = domain.OrderStatus
@@ -44,6 +48,7 @@ var (
 	ErrInvalidOrderTransition  = domain.ErrInvalidOrderTransition
 	ErrOrderNotConfirmed       = domain.ErrOrderNotConfirmed
 	ErrOrderCannotBeClosed     = domain.ErrOrderCannotBeClosed
+	ErrCreditBlocked           = domain.ErrCreditBlocked
 )
 
 type OrderService interface {
@@ -64,15 +69,23 @@ type orderService struct {
 
 func NewOrderService() OrderService { return &orderService{store: make(map[uuid.UUID]*SalesOrder)} }
 
+func NewPostgresOrderService(uow db.UnitOfWork, bus eventbus.EventBus, recorder audit.AuditRecorder) OrderService {
+	return postgresadapter.NewService(uow, bus, recorder)
+}
+
 func (s *orderService) CreateOrder(_ context.Context, order *SalesOrder) (*SalesOrder, error) {
 	if order == nil {
 		return nil, ErrEmptyOrInvalidOrder
 	}
-	created, err := domain.NewSalesOrder(order.ID, order.TenantID, order.CompanyID, order.CustomerID, order.OrderNumber, order.InvoicingPolicy, order.Lines)
+	created, err := domain.NewSalesOrder(order.ID, order.TenantID, order.CompanyID, order.CustomerID, order.OrderNumber, order.Currency, order.InvoicingPolicy, order.Lines)
 	if err != nil {
 		return nil, err
 	}
 	created.Subtotal, created.DiscountTotal, created.TaxTotal, created.Total = order.Subtotal, order.DiscountTotal, order.TaxTotal, order.Total
+	created.Approvals = append([]OrderApproval(nil), order.Approvals...)
+	if len(created.Approvals) > 0 {
+		created.OrderStatus = Pending
+	}
 	s.mu.Lock()
 	s.store[created.ID] = created
 	s.mu.Unlock()

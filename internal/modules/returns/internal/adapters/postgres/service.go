@@ -1,0 +1,417 @@
+package postgres
+
+import (
+	"context"
+
+	"github.com/google/uuid"
+	"github.com/osmai4603-collab/sales_backend/internal/modules/audit"
+	returndomain "github.com/osmai4603-collab/sales_backend/internal/modules/returns/internal/domain"
+	"github.com/osmai4603-collab/sales_backend/internal/modules/security"
+	"github.com/osmai4603-collab/sales_backend/internal/platform/db"
+	"github.com/osmai4603-collab/sales_backend/internal/platform/eventbus"
+	"github.com/shopspring/decimal"
+)
+
+type SalesReturn = returndomain.SalesReturn
+type ReturnLine = returndomain.ReturnLine
+
+var (
+	ErrMissingReturnReference  = returndomain.ErrMissingReturnReference
+	ErrInvalidReturnTransition = returndomain.ErrInvalidReturnTransition
+)
+
+type postgresReturnsService struct {
+	uow   db.UnitOfWork
+	bus   eventbus.EventBus
+	audit audit.AuditRecorder
+}
+
+func NewService(uow db.UnitOfWork, bus eventbus.EventBus, recorder audit.AuditRecorder) *postgresReturnsService {
+	return &postgresReturnsService{uow: uow, bus: bus, audit: recorder}
+}
+
+func cloneReturn(r *SalesReturn) *SalesReturn {
+	copy := *r
+	copy.Lines = append([]ReturnLine(nil), r.Lines...)
+	return &copy
+}
+
+func (s *postgresReturnsService) RequestReturn(ctx context.Context, ret *SalesReturn, returnable, previous map[uuid.UUID]decimal.Decimal) (*SalesReturn, error) {
+	auth, ok := security.FromContext(ctx)
+	if !ok {
+		return nil, security.ErrUnauthorized
+	}
+	if ret == nil {
+		return nil, ErrMissingReturnReference
+	}
+	if ret.ID == uuid.Nil {
+		ret.ID = uuid.New()
+	}
+	for i := range ret.Lines {
+		if ret.Lines[i].ID == uuid.Nil {
+			ret.Lines[i].ID = uuid.New()
+		}
+	}
+	returnableQty, previousQty := make(map[uuid.UUID]decimal.Decimal), make(map[uuid.UUID]decimal.Decimal)
+	unitPrices, discountPerUnit, taxRates := make(map[uuid.UUID]decimal.Decimal), make(map[uuid.UUID]decimal.Decimal), make(map[uuid.UUID]decimal.Decimal)
+	var result *SalesReturn
+	err := s.uow.WithinTx(ctx, func(tx db.Tx) error {
+		if ret.OriginalInvoiceID == uuid.Nil && ret.DeliveryID == uuid.Nil {
+			return ErrMissingReturnReference
+		}
+		if ret.OriginalInvoiceID != uuid.Nil {
+			rows, err := tx.Query(ctx, `
+				SELECT sil.id,sil.quantity,sil.unit_price,sil.discount,sil.tax
+				FROM sales_invoice_lines sil JOIN sales_invoices si ON si.id=sil.invoice_id
+				WHERE si.id=$1 AND si.tenant_id=$2 AND si.company_id=$3 FOR UPDATE OF sil`,
+				ret.OriginalInvoiceID, auth.TenantID, auth.CompanyID)
+			if err != nil {
+				return err
+			}
+			defer rows.Close()
+			for rows.Next() {
+				var id uuid.UUID
+				var qty, price, discount, tax decimal.Decimal
+				if err := rows.Scan(&id, &qty, &price, &discount, &tax); err != nil {
+					return err
+				}
+				returnableQty[id] = qty
+				unitPrices[id] = price
+				if qty.IsPositive() {
+					discountPerUnit[id] = discount.Div(qty)
+				}
+				taxable := qty.Mul(price).Sub(discount)
+				if taxable.IsPositive() {
+					taxRates[id] = tax.Mul(decimal.NewFromInt(100)).Div(taxable)
+				}
+			}
+			priorRows, err := tx.Query(ctx, `
+				SELECT srl.invoice_line_id,coalesce(sum(srl.quantity),0)
+				FROM sales_return_lines srl
+				JOIN sales_returns sr ON sr.id=srl.return_id
+				WHERE sr.original_invoice_id=$1 AND sr.status!='Rejected' GROUP BY srl.invoice_line_id`,
+				ret.OriginalInvoiceID)
+			if err != nil {
+				return err
+			}
+			defer priorRows.Close()
+			for priorRows.Next() {
+				var id uuid.UUID
+				var qty decimal.Decimal
+				if err := priorRows.Scan(&id, &qty); err != nil {
+					return err
+				}
+				previousQty[id] = qty
+			}
+			if err := priorRows.Err(); err != nil {
+				return err
+			}
+		} else {
+			rows, err := tx.Query(ctx, `
+				SELECT dl.order_line_id,dl.quantity,sol.unit_price,sol.line_discount_pct,sol.tax_rate
+				FROM delivery_lines dl JOIN deliveries d ON d.id=dl.delivery_id
+				JOIN sales_order_lines sol ON sol.id=dl.order_line_id
+				WHERE d.id=$1 AND d.tenant_id=$2 AND d.company_id=$3 FOR UPDATE OF dl`,
+				ret.DeliveryID, auth.TenantID, auth.CompanyID)
+			if err != nil {
+				return err
+			}
+			defer rows.Close()
+			for rows.Next() {
+				var id uuid.UUID
+				var qty, price, discountPct, taxRate decimal.Decimal
+				if err := rows.Scan(&id, &qty, &price, &discountPct, &taxRate); err != nil {
+					return err
+				}
+				returnableQty[id] = qty
+				unitPrices[id] = price
+				discountPerUnit[id] = price.Mul(discountPct).Div(decimal.NewFromInt(100))
+				taxRates[id] = taxRate
+			}
+			if err := rows.Err(); err != nil {
+				return err
+			}
+			priorRows, err := tx.Query(ctx, `
+				SELECT srl.order_line_id,coalesce(sum(srl.quantity),0)
+				FROM sales_return_lines srl
+				JOIN sales_returns sr ON sr.id=srl.return_id
+				WHERE sr.delivery_id=$1 AND sr.status!='Rejected'
+				GROUP BY srl.order_line_id`, ret.DeliveryID)
+			if err != nil {
+				return err
+			}
+			defer priorRows.Close()
+			for priorRows.Next() {
+				var id uuid.UUID
+				var qty decimal.Decimal
+				if err := priorRows.Scan(&id, &qty); err != nil {
+					return err
+				}
+				previousQty[id] = qty
+			}
+			if err := priorRows.Err(); err != nil {
+				return err
+			}
+		}
+		created, err := returndomain.NewSalesReturn(ret.ID, auth.TenantID, auth.CompanyID, ret.OriginalInvoiceID, ret.DeliveryID,
+			ret.ReturnNumber, ret.Reason, ret.Lines, returnableQty, previousQty)
+		if err != nil {
+			return err
+		}
+		for i := range created.Lines {
+			referenceID := created.Lines[i].InvoiceLineID
+			if referenceID == uuid.Nil {
+				referenceID = created.Lines[i].OrderLineID
+			}
+			created.Lines[i].UnitPrice = unitPrices[referenceID]
+			created.Lines[i].TaxRate = taxRates[referenceID]
+			created.Lines[i].Discount = discountPerUnit[referenceID].Mul(created.Lines[i].Quantity).Round(4)
+			taxable := created.Lines[i].Quantity.Mul(created.Lines[i].UnitPrice).Sub(created.Lines[i].Discount)
+			created.Lines[i].NetAmount = taxable.Round(4)
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO sales_returns(id,tenant_id,company_id,original_invoice_id,delivery_id,return_number,status,reason)
+			VALUES ($1,$2,$3,$4,$5,$6,'Requested',$7)`,
+			created.ID, auth.TenantID, auth.CompanyID, nullableUUID(created.OriginalInvoiceID), nullableUUID(created.DeliveryID),
+			created.ReturnNumber, created.Reason); err != nil {
+			return err
+		}
+		for _, line := range created.Lines {
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO sales_return_lines(id,return_id,invoice_line_id,order_line_id,quantity,unit_price,discount,tax_rate,net_amount)
+				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+				line.ID, created.ID, nullableUUID(line.InvoiceLineID), nullableUUID(line.OrderLineID),
+				line.Quantity, line.UnitPrice, line.Discount, line.TaxRate, line.NetAmount); err != nil {
+				return err
+			}
+		}
+		if s.audit != nil {
+			if err := s.audit.RecordStateTransition(ctx, tx, audit.TransitionEntry{
+				TenantID: auth.TenantID, CompanyID: auth.CompanyID, AggregateType: "sales_return", AggregateID: created.ID,
+				FromStatus: "None", ToStatus: "Requested", ActorID: auth.UserID, CorrelationID: auth.CorrelationID,
+			}); err != nil {
+				return err
+			}
+		}
+		result = cloneReturn(created)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+func nullableUUID(id uuid.UUID) *uuid.UUID {
+	if id == uuid.Nil {
+		return nil
+	}
+	return &id
+}
+
+func (s *postgresReturnsService) ApproveReturn(ctx context.Context, id uuid.UUID) (*SalesReturn, error) {
+	auth, ok := security.FromContext(ctx)
+	if !ok {
+		return nil, security.ErrUnauthorized
+	}
+	var result *SalesReturn
+	err := s.uow.WithinTx(ctx, func(tx db.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT status,reason,coalesce(original_invoice_id,'00000000-0000-0000-0000-000000000000'::uuid),coalesce(delivery_id,'00000000-0000-0000-0000-000000000000'::uuid),return_number FROM sales_returns WHERE id=$1 AND tenant_id=$2 AND company_id=$3 FOR UPDATE`, id, auth.TenantID, auth.CompanyID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		if !rows.Next() {
+			return ErrInvalidReturnTransition
+		}
+		r := &SalesReturn{ID: id, TenantID: auth.TenantID, CompanyID: auth.CompanyID}
+		if err := rows.Scan(&r.Status, &r.Reason, &r.OriginalInvoiceID, &r.DeliveryID, &r.ReturnNumber); err != nil {
+			return err
+		}
+		if err := rApprove(r); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE sales_returns SET status='Approved',updated_at=now() WHERE id=$1`, id); err != nil {
+			return err
+		}
+		if s.audit != nil {
+			if err := s.audit.RecordStateTransition(ctx, tx, audit.TransitionEntry{
+				TenantID: auth.TenantID, CompanyID: auth.CompanyID, AggregateType: "sales_return", AggregateID: id,
+				FromStatus: "Requested", ToStatus: "Approved", ActorID: auth.UserID, CorrelationID: auth.CorrelationID,
+			}); err != nil {
+				return err
+			}
+		}
+		result = cloneReturn(r)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+func rApprove(r *SalesReturn) error {
+	if r.Status != "Requested" {
+		return ErrInvalidReturnTransition
+	}
+	r.Status = "Approved"
+	return nil
+}
+
+func (s *postgresReturnsService) InspectReturn(ctx context.Context, id uuid.UUID) (*SalesReturn, error) {
+	auth, ok := security.FromContext(ctx)
+	if !ok {
+		return nil, security.ErrUnauthorized
+	}
+	var result *SalesReturn
+	err := s.uow.WithinTx(ctx, func(tx db.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT status,reason,coalesce(original_invoice_id,'00000000-0000-0000-0000-000000000000'::uuid),coalesce(delivery_id,'00000000-0000-0000-0000-000000000000'::uuid),return_number FROM sales_returns WHERE id=$1 AND tenant_id=$2 AND company_id=$3 FOR UPDATE`, id, auth.TenantID, auth.CompanyID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		if !rows.Next() {
+			return ErrInvalidReturnTransition
+		}
+		r := &SalesReturn{ID: id, TenantID: auth.TenantID, CompanyID: auth.CompanyID}
+		if err := rows.Scan(&r.Status, &r.Reason, &r.OriginalInvoiceID, &r.DeliveryID, &r.ReturnNumber); err != nil {
+			return err
+		}
+		if r.Status != "Approved" {
+			return ErrInvalidReturnTransition
+		}
+		r.Status = "Inspected"
+		if _, err := tx.Exec(ctx, `UPDATE sales_returns SET status='Inspected',inspected_at=now(),updated_at=now() WHERE id=$1`, id); err != nil {
+			return err
+		}
+		if s.audit != nil {
+			if err := s.audit.RecordStateTransition(ctx, tx, audit.TransitionEntry{
+				TenantID: auth.TenantID, CompanyID: auth.CompanyID, AggregateType: "sales_return", AggregateID: id,
+				FromStatus: "Approved", ToStatus: "Inspected", ActorID: auth.UserID, CorrelationID: auth.CorrelationID,
+			}); err != nil {
+				return err
+			}
+		}
+		if s.bus != nil {
+			if err := s.bus.PublishWithinTx(ctx, tx, eventbus.Event{Type: "ReturnApproved", TenantID: auth.TenantID, CompanyID: auth.CompanyID, AggregateID: id, Payload: map[string]any{"return_id": id, "original_invoice_id": r.OriginalInvoiceID, "delivery_id": r.DeliveryID, "actor_id": auth.UserID, "correlation_id": auth.CorrelationID}}); err != nil {
+				return err
+			}
+		}
+		result = cloneReturn(r)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+func (s *postgresReturnsService) CompleteReturn(ctx context.Context, id uuid.UUID) (*SalesReturn, error) {
+	return s.transitionReturn(ctx, id, "Inspected", "Completed")
+}
+
+func (s *postgresReturnsService) RejectReturn(ctx context.Context, id uuid.UUID) (*SalesReturn, error) {
+	auth, ok := security.FromContext(ctx)
+	if !ok {
+		return nil, security.ErrUnauthorized
+	}
+	var result *SalesReturn
+	err := s.uow.WithinTx(ctx, func(tx db.Tx) error {
+		rows, err := tx.Query(ctx, `
+			SELECT status,reason,coalesce(original_invoice_id,'00000000-0000-0000-0000-000000000000'::uuid),
+			       coalesce(delivery_id,'00000000-0000-0000-0000-000000000000'::uuid),return_number
+			FROM sales_returns WHERE id=$1 AND tenant_id=$2 AND company_id=$3 FOR UPDATE`,
+			id, auth.TenantID, auth.CompanyID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		if !rows.Next() {
+			return ErrInvalidReturnTransition
+		}
+		r := &SalesReturn{ID: id, TenantID: auth.TenantID, CompanyID: auth.CompanyID}
+		if err := rows.Scan(&r.Status, &r.Reason, &r.OriginalInvoiceID, &r.DeliveryID, &r.ReturnNumber); err != nil {
+			return err
+		}
+		before := r.Status
+		if before != "Requested" && before != "Approved" && before != "Inspected" {
+			return ErrInvalidReturnTransition
+		}
+		r.Status = "Rejected"
+		if _, err := tx.Exec(ctx, `UPDATE sales_returns SET status='Rejected',updated_at=now() WHERE id=$1`, id); err != nil {
+			return err
+		}
+		if s.audit != nil {
+			if err := s.audit.RecordStateTransition(ctx, tx, audit.TransitionEntry{
+				TenantID: auth.TenantID, CompanyID: auth.CompanyID, AggregateType: "sales_return", AggregateID: id,
+				FromStatus: before, ToStatus: "Rejected", ActorID: auth.UserID, CorrelationID: auth.CorrelationID,
+			}); err != nil {
+				return err
+			}
+		}
+		result = cloneReturn(r)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+func (s *postgresReturnsService) transitionReturn(ctx context.Context, id uuid.UUID, from, to string) (*SalesReturn, error) {
+	auth, ok := security.FromContext(ctx)
+	if !ok {
+		return nil, security.ErrUnauthorized
+	}
+	var result *SalesReturn
+	err := s.uow.WithinTx(ctx, func(tx db.Tx) error {
+		tag, err := tx.Exec(ctx, `
+			UPDATE sales_returns SET status=$1,updated_at=now()
+			WHERE id=$2 AND tenant_id=$3 AND company_id=$4 AND status=$5`,
+			to, id, auth.TenantID, auth.CompanyID, from)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() != 1 {
+			return ErrInvalidReturnTransition
+		}
+		result = &SalesReturn{ID: id, TenantID: auth.TenantID, CompanyID: auth.CompanyID, Status: to}
+		if s.audit != nil {
+			return s.audit.RecordStateTransition(ctx, tx, audit.TransitionEntry{
+				TenantID: auth.TenantID, CompanyID: auth.CompanyID, AggregateType: "sales_return", AggregateID: id,
+				FromStatus: from, ToStatus: to, ActorID: auth.UserID, CorrelationID: auth.CorrelationID,
+			})
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+func (s *postgresReturnsService) GetReturnSummary(ctx context.Context, id uuid.UUID) (*SalesReturn, error) {
+	auth, ok := security.FromContext(ctx)
+	if !ok {
+		return nil, security.ErrUnauthorized
+	}
+	var result *SalesReturn
+	err := s.uow.WithinTx(ctx, func(tx db.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT status,reason,coalesce(original_invoice_id,'00000000-0000-0000-0000-000000000000'::uuid),coalesce(delivery_id,'00000000-0000-0000-0000-000000000000'::uuid),return_number FROM sales_returns WHERE id=$1 AND tenant_id=$2 AND company_id=$3`, id, auth.TenantID, auth.CompanyID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		if !rows.Next() {
+			return ErrInvalidReturnTransition
+		}
+		r := &SalesReturn{ID: id, TenantID: auth.TenantID, CompanyID: auth.CompanyID}
+		if err := rows.Scan(&r.Status, &r.Reason, &r.OriginalInvoiceID, &r.DeliveryID, &r.ReturnNumber); err != nil {
+			return err
+		}
+		result = cloneReturn(r)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
+}

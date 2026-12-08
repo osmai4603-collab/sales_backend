@@ -14,19 +14,19 @@ var (
 )
 
 type DeliveryLine struct {
-	ID          uuid.UUID
-	OrderLineID uuid.UUID
-	Quantity    decimal.Decimal
+	ID          uuid.UUID       `json:"id"`
+	OrderLineID uuid.UUID       `json:"order_line_id"`
+	Quantity    decimal.Decimal `json:"quantity"`
 }
 
 type Delivery struct {
-	ID             uuid.UUID
-	TenantID       uuid.UUID
-	CompanyID      uuid.UUID
-	OrderID        uuid.UUID
-	DeliveryNumber string
-	Status         string
-	Lines          []DeliveryLine
+	ID             uuid.UUID      `json:"id"`
+	TenantID       uuid.UUID      `json:"tenant_id"`
+	CompanyID      uuid.UUID      `json:"company_id"`
+	OrderID        uuid.UUID      `json:"order_id"`
+	DeliveryNumber string         `json:"delivery_number"`
+	Status         string         `json:"status"`
+	Lines          []DeliveryLine `json:"lines"`
 }
 
 func NewDelivery(id, tenant, company, order uuid.UUID, number, orderStatus string, lines []DeliveryLine, ordered map[uuid.UUID]decimal.Decimal, delivered map[uuid.UUID]decimal.Decimal) (*Delivery, error) {

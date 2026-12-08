@@ -8,6 +8,7 @@ import (
 
 type Config struct {
 	DatabaseURL       string
+	IntegrationURL    string
 	Addr              string
 	JWTSecret         string
 	WebhookSecret     string
@@ -22,6 +23,7 @@ type Config struct {
 func Load() (Config, error) {
 	cfg := Config{
 		DatabaseURL:       envOr("DATABASE_URL", ""),
+		IntegrationURL:    envOr("ACCOUNTANT_INTEGRATION_URL", ""),
 		Addr:              envOr("HTTP_ADDR", ":8080"),
 		JWTSecret:         envOr("JWT_SECRET", ""),
 		WebhookSecret:     envOr("WEBHOOK_SECRET", ""),

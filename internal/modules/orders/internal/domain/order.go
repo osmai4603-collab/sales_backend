@@ -15,6 +15,7 @@ var (
 	ErrInvalidOrderTransition  = errors.New("invalid order state transition")
 	ErrOrderNotConfirmed       = errors.New("order is not confirmed")
 	ErrOrderCannotBeClosed     = errors.New("order cannot be closed before fulfillment, invoicing and payment are complete")
+	ErrCreditBlocked           = errors.New("customer credit is blocked")
 )
 
 type OrderStatus string
@@ -59,48 +60,51 @@ const (
 )
 
 type OrderLine struct {
-	ID                uuid.UUID
-	ProductID         uuid.UUID
-	UOMID             uuid.UUID
-	OrderedQuantity   decimal.Decimal
-	DeliveredQuantity decimal.Decimal
-	InvoicedQuantity  decimal.Decimal
-	UnitPrice         decimal.Decimal
-	TaxCode           string
-	NetAmount         decimal.Decimal
+	ID                uuid.UUID       `json:"id"`
+	ProductID         uuid.UUID       `json:"product_id"`
+	UOMID             uuid.UUID       `json:"uom_id"`
+	OrderedQuantity   decimal.Decimal `json:"ordered_quantity"`
+	DeliveredQuantity decimal.Decimal `json:"delivered_quantity"`
+	InvoicedQuantity  decimal.Decimal `json:"invoiced_quantity"`
+	UnitPrice         decimal.Decimal `json:"unit_price"`
+	LineDiscountPct   decimal.Decimal `json:"line_discount_pct"`
+	TaxRate           decimal.Decimal `json:"tax_rate"`
+	TaxCode           string          `json:"tax_code"`
+	NetAmount         decimal.Decimal `json:"net_amount"`
 }
 
 type OrderApproval struct {
-	ID           uuid.UUID
-	ApprovalType string
-	Status       string
-	RequestedBy  uuid.UUID
-	DecidedBy    uuid.UUID
+	ID           uuid.UUID `json:"id"`
+	ApprovalType string    `json:"approval_type"`
+	Status       string    `json:"status"`
+	RequestedBy  uuid.UUID `json:"requested_by"`
+	DecidedBy    uuid.UUID `json:"decided_by"`
 }
 
 type SalesOrder struct {
-	ID                uuid.UUID
-	TenantID          uuid.UUID
-	CompanyID         uuid.UUID
-	CustomerID        uuid.UUID
-	OrderNumber       string
-	OrderStatus       OrderStatus
-	FulfillmentStatus FulfillmentStatus
-	InvoicingStatus   InvoicingStatus
-	PaymentStatus     PaymentStatus
-	InvoicingPolicy   InvoicingPolicy
-	Version           int
-	Subtotal          decimal.Decimal
-	DiscountTotal     decimal.Decimal
-	TaxTotal          decimal.Decimal
-	Total             decimal.Decimal
-	Lines             []OrderLine
-	Approvals         []OrderApproval
-	SnapshotLocked    bool
+	ID                uuid.UUID         `json:"id"`
+	TenantID          uuid.UUID         `json:"tenant_id"`
+	CompanyID         uuid.UUID         `json:"company_id"`
+	CustomerID        uuid.UUID         `json:"customer_id"`
+	OrderNumber       string            `json:"order_number"`
+	Currency          string            `json:"currency"`
+	OrderStatus       OrderStatus       `json:"order_status"`
+	FulfillmentStatus FulfillmentStatus `json:"fulfillment_status"`
+	InvoicingStatus   InvoicingStatus   `json:"invoicing_status"`
+	PaymentStatus     PaymentStatus     `json:"payment_status"`
+	InvoicingPolicy   InvoicingPolicy   `json:"invoicing_policy"`
+	Version           int               `json:"version"`
+	Subtotal          decimal.Decimal   `json:"subtotal"`
+	DiscountTotal     decimal.Decimal   `json:"discount_total"`
+	TaxTotal          decimal.Decimal   `json:"tax_total"`
+	Total             decimal.Decimal   `json:"total"`
+	Lines             []OrderLine       `json:"lines"`
+	Approvals         []OrderApproval   `json:"approvals"`
+	SnapshotLocked    bool              `json:"snapshot_locked"`
 }
 
-func NewSalesOrder(id, tenant, company, customer uuid.UUID, number string, policy InvoicingPolicy, lines []OrderLine) (*SalesOrder, error) {
-	if len(lines) == 0 || (policy != Ordered && policy != Delivered) {
+func NewSalesOrder(id, tenant, company, customer uuid.UUID, number, currency string, policy InvoicingPolicy, lines []OrderLine) (*SalesOrder, error) {
+	if len(lines) == 0 || (policy != Ordered && policy != Delivered) || len(currency) != 3 {
 		return nil, ErrEmptyOrInvalidOrder
 	}
 	for _, line := range lines {
@@ -110,8 +114,11 @@ func NewSalesOrder(id, tenant, company, customer uuid.UUID, number string, polic
 		if line.DeliveredQuantity.LessThan(decimal.Zero) || line.InvoicedQuantity.LessThan(decimal.Zero) {
 			return nil, ErrEmptyOrInvalidOrder
 		}
+		if line.LineDiscountPct.IsNegative() || line.LineDiscountPct.GreaterThan(decimal.NewFromInt(100)) || line.TaxRate.IsNegative() {
+			return nil, ErrEmptyOrInvalidOrder
+		}
 	}
-	return &SalesOrder{ID: id, TenantID: tenant, CompanyID: company, CustomerID: customer, OrderNumber: number,
+	return &SalesOrder{ID: id, TenantID: tenant, CompanyID: company, CustomerID: customer, OrderNumber: number, Currency: currency,
 		OrderStatus: Draft, FulfillmentStatus: NotStarted, InvoicingStatus: NotInvoiced,
 		PaymentStatus: Unpaid, InvoicingPolicy: policy, Version: 1, Lines: append([]OrderLine(nil), lines...)}, nil
 }

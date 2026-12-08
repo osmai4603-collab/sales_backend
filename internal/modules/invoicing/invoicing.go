@@ -5,7 +5,11 @@ import (
 	"sync"
 
 	"github.com/google/uuid"
+	"github.com/osmai4603-collab/sales_backend/internal/modules/audit"
+	postgresadapter "github.com/osmai4603-collab/sales_backend/internal/modules/invoicing/internal/adapters/postgres"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/invoicing/internal/domain"
+	"github.com/osmai4603-collab/sales_backend/internal/platform/db"
+	"github.com/osmai4603-collab/sales_backend/internal/platform/eventbus"
 	"github.com/shopspring/decimal"
 )
 
@@ -41,6 +45,14 @@ type invoicingService struct {
 
 func NewInvoicingService() InvoicingService {
 	return &invoicingService{invoices: make(map[uuid.UUID]*SalesInvoice), credits: make(map[uuid.UUID]*CreditNote), debits: make(map[uuid.UUID]*DebitNote)}
+}
+
+func NewPostgresInvoicingService(uow db.UnitOfWork, bus eventbus.EventBus, recorder audit.AuditRecorder) InvoicingService {
+	return postgresadapter.NewService(uow, bus, recorder)
+}
+
+func RegisterReturnApprovalHandler(registrar eventbus.HandlerRegistrar, publisher eventbus.EventBus, recorder audit.AuditRecorder) error {
+	return postgresadapter.RegisterReturnApprovalHandler(registrar, publisher, recorder)
 }
 func (s *invoicingService) CreateInvoice(_ context.Context, invoice *SalesInvoice, policy string, ordered, delivered, previously map[uuid.UUID]decimal.Decimal) (*SalesInvoice, error) {
 	if err := domain.CheckEligibility(policy, ordered, delivered, previously, invoice.Lines); err != nil {

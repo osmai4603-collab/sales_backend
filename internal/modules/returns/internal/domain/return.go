@@ -14,25 +14,26 @@ var (
 )
 
 type ReturnLine struct {
-	ID            uuid.UUID
-	InvoiceLineID uuid.UUID
-	OrderLineID   uuid.UUID
-	Quantity      decimal.Decimal
-	UnitPrice     decimal.Decimal
-	TaxRate       decimal.Decimal
-	NetAmount     decimal.Decimal
+	ID            uuid.UUID       `json:"id"`
+	InvoiceLineID uuid.UUID       `json:"invoice_line_id"`
+	OrderLineID   uuid.UUID       `json:"order_line_id"`
+	Quantity      decimal.Decimal `json:"quantity"`
+	UnitPrice     decimal.Decimal `json:"unit_price"`
+	Discount      decimal.Decimal `json:"discount"`
+	TaxRate       decimal.Decimal `json:"tax_rate"`
+	NetAmount     decimal.Decimal `json:"net_amount"`
 }
 
 type SalesReturn struct {
-	ID                uuid.UUID
-	TenantID          uuid.UUID
-	CompanyID         uuid.UUID
-	OriginalInvoiceID uuid.UUID
-	DeliveryID        uuid.UUID
-	ReturnNumber      string
-	Status            string
-	Reason            string
-	Lines             []ReturnLine
+	ID                uuid.UUID    `json:"id"`
+	TenantID          uuid.UUID    `json:"tenant_id"`
+	CompanyID         uuid.UUID    `json:"company_id"`
+	OriginalInvoiceID uuid.UUID    `json:"original_invoice_id"`
+	DeliveryID        uuid.UUID    `json:"delivery_id"`
+	ReturnNumber      string       `json:"return_number"`
+	Status            string       `json:"status"`
+	Reason            string       `json:"reason"`
+	Lines             []ReturnLine `json:"lines"`
 }
 
 func NewSalesReturn(id, tenant, company, invoice, delivery uuid.UUID, number, reason string, lines []ReturnLine, returnable map[uuid.UUID]decimal.Decimal, previouslyReturned map[uuid.UUID]decimal.Decimal) (*SalesReturn, error) {
@@ -46,7 +47,14 @@ func NewSalesReturn(id, tenant, company, invoice, delivery uuid.UUID, number, re
 		if line.Quantity.LessThanOrEqual(decimal.Zero) {
 			return nil, ErrExceedsReturnableQuantity
 		}
-		available := returnable[line.InvoiceLineID].Sub(previouslyReturned[line.InvoiceLineID])
+		referenceID := line.InvoiceLineID
+		if referenceID == uuid.Nil {
+			referenceID = line.OrderLineID
+		}
+		if referenceID == uuid.Nil {
+			return nil, ErrMissingReturnReference
+		}
+		available := returnable[referenceID].Sub(previouslyReturned[referenceID])
 		if line.Quantity.GreaterThan(available) {
 			return nil, ErrExceedsReturnableQuantity
 		}

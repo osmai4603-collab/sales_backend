@@ -19,58 +19,58 @@ var (
 )
 
 type InvoiceLine struct {
-	ID          uuid.UUID
-	OrderLineID uuid.UUID
-	ProductID   uuid.UUID
-	Quantity    decimal.Decimal
-	UnitPrice   decimal.Decimal
-	Discount    decimal.Decimal
-	Tax         decimal.Decimal
-	NetAmount   decimal.Decimal
+	ID          uuid.UUID       `json:"id"`
+	OrderLineID uuid.UUID       `json:"order_line_id"`
+	ProductID   uuid.UUID       `json:"product_id"`
+	Quantity    decimal.Decimal `json:"quantity"`
+	UnitPrice   decimal.Decimal `json:"unit_price"`
+	Discount    decimal.Decimal `json:"discount"`
+	Tax         decimal.Decimal `json:"tax"`
+	NetAmount   decimal.Decimal `json:"net_amount"`
 }
 
 type SalesInvoice struct {
-	ID               uuid.UUID
-	TenantID         uuid.UUID
-	CompanyID        uuid.UUID
-	CustomerID       uuid.UUID
-	OrderID          uuid.UUID
-	InvoiceNumber    string
-	Currency         string
-	CommercialStatus string
-	AccountingStatus string
-	Subtotal         decimal.Decimal
-	DiscountTotal    decimal.Decimal
-	TaxTotal         decimal.Decimal
-	Total            decimal.Decimal
-	Lines            []InvoiceLine
-	CreatedBy        uuid.UUID
-	PostedBy         uuid.UUID
-	PostedSnapshot   []byte
+	ID               uuid.UUID       `json:"id"`
+	TenantID         uuid.UUID       `json:"tenant_id"`
+	CompanyID        uuid.UUID       `json:"company_id"`
+	CustomerID       uuid.UUID       `json:"customer_id"`
+	OrderID          uuid.UUID       `json:"order_id"`
+	InvoiceNumber    string          `json:"invoice_number"`
+	Currency         string          `json:"currency"`
+	CommercialStatus string          `json:"commercial_status"`
+	AccountingStatus string          `json:"accounting_status"`
+	Subtotal         decimal.Decimal `json:"subtotal"`
+	DiscountTotal    decimal.Decimal `json:"discount_total"`
+	TaxTotal         decimal.Decimal `json:"tax_total"`
+	Total            decimal.Decimal `json:"total"`
+	Lines            []InvoiceLine   `json:"lines"`
+	CreatedBy        uuid.UUID       `json:"created_by"`
+	PostedBy         uuid.UUID       `json:"posted_by"`
+	PostedSnapshot   []byte          `json:"posted_snapshot"`
 }
 
 type CreditNote struct {
-	ID                uuid.UUID
-	TenantID          uuid.UUID
-	CompanyID         uuid.UUID
-	CustomerID        uuid.UUID
-	OriginalInvoiceID uuid.UUID
-	CreditNoteNumber  string
-	Currency          string
-	CommercialStatus  string
-	Total             decimal.Decimal
+	ID                uuid.UUID       `json:"id"`
+	TenantID          uuid.UUID       `json:"tenant_id"`
+	CompanyID         uuid.UUID       `json:"company_id"`
+	CustomerID        uuid.UUID       `json:"customer_id"`
+	OriginalInvoiceID uuid.UUID       `json:"original_invoice_id"`
+	CreditNoteNumber  string          `json:"credit_note_number"`
+	Currency          string          `json:"currency"`
+	CommercialStatus  string          `json:"commercial_status"`
+	Total             decimal.Decimal `json:"total"`
 }
 
 type DebitNote struct {
-	ID                uuid.UUID
-	TenantID          uuid.UUID
-	CompanyID         uuid.UUID
-	CustomerID        uuid.UUID
-	OriginalInvoiceID uuid.UUID
-	DebitNoteNumber   string
-	Currency          string
-	CommercialStatus  string
-	Total             decimal.Decimal
+	ID                uuid.UUID       `json:"id"`
+	TenantID          uuid.UUID       `json:"tenant_id"`
+	CompanyID         uuid.UUID       `json:"company_id"`
+	CustomerID        uuid.UUID       `json:"customer_id"`
+	OriginalInvoiceID uuid.UUID       `json:"original_invoice_id"`
+	DebitNoteNumber   string          `json:"debit_note_number"`
+	Currency          string          `json:"currency"`
+	CommercialStatus  string          `json:"commercial_status"`
+	Total             decimal.Decimal `json:"total"`
 }
 
 func NewSalesInvoice(id, tenant, company, customer, order uuid.UUID, number, currency string, createdBy uuid.UUID, lines []InvoiceLine, subtotal, discount, tax, total decimal.Decimal) (*SalesInvoice, error) {

@@ -5,7 +5,11 @@ import (
 	"sync"
 
 	"github.com/google/uuid"
+	"github.com/osmai4603-collab/sales_backend/internal/modules/audit"
+	postgresadapter "github.com/osmai4603-collab/sales_backend/internal/modules/returns/internal/adapters/postgres"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/returns/internal/domain"
+	"github.com/osmai4603-collab/sales_backend/internal/platform/db"
+	"github.com/osmai4603-collab/sales_backend/internal/platform/eventbus"
 	"github.com/shopspring/decimal"
 )
 
@@ -21,7 +25,9 @@ var (
 type ReturnsService interface {
 	RequestReturn(ctx context.Context, ret *SalesReturn, returnable, previous map[uuid.UUID]decimal.Decimal) (*SalesReturn, error)
 	ApproveReturn(ctx context.Context, id uuid.UUID) (*SalesReturn, error)
-	InspectAndCompleteReturn(ctx context.Context, id uuid.UUID) (*SalesReturn, error)
+	InspectReturn(ctx context.Context, id uuid.UUID) (*SalesReturn, error)
+	CompleteReturn(ctx context.Context, id uuid.UUID) (*SalesReturn, error)
+	RejectReturn(ctx context.Context, id uuid.UUID) (*SalesReturn, error)
 	GetReturnSummary(ctx context.Context, id uuid.UUID) (*SalesReturn, error)
 }
 
@@ -32,6 +38,10 @@ type returnsService struct {
 
 func NewReturnsService() ReturnsService {
 	return &returnsService{store: make(map[uuid.UUID]*SalesReturn)}
+}
+
+func NewPostgresReturnsService(uow db.UnitOfWork, bus eventbus.EventBus, recorder audit.AuditRecorder) ReturnsService {
+	return postgresadapter.NewService(uow, bus, recorder)
 }
 func (s *returnsService) RequestReturn(_ context.Context, ret *SalesReturn, returnable, previous map[uuid.UUID]decimal.Decimal) (*SalesReturn, error) {
 	created, err := domain.NewSalesReturn(ret.ID, ret.TenantID, ret.CompanyID, ret.OriginalInvoiceID, ret.DeliveryID, ret.ReturnNumber, ret.Reason, ret.Lines, returnable, previous)
@@ -55,7 +65,7 @@ func (s *returnsService) ApproveReturn(_ context.Context, id uuid.UUID) (*SalesR
 	}
 	return cloneReturn(r), nil
 }
-func (s *returnsService) InspectAndCompleteReturn(_ context.Context, id uuid.UUID) (*SalesReturn, error) {
+func (s *returnsService) InspectReturn(_ context.Context, id uuid.UUID) (*SalesReturn, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r, ok := s.store[id]
@@ -65,7 +75,28 @@ func (s *returnsService) InspectAndCompleteReturn(_ context.Context, id uuid.UUI
 	if err := r.Inspect(); err != nil {
 		return nil, err
 	}
+	return cloneReturn(r), nil
+}
+func (s *returnsService) CompleteReturn(_ context.Context, id uuid.UUID) (*SalesReturn, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.store[id]
+	if !ok {
+		return nil, ErrInvalidReturnTransition
+	}
 	if err := r.Complete(); err != nil {
+		return nil, err
+	}
+	return cloneReturn(r), nil
+}
+func (s *returnsService) RejectReturn(_ context.Context, id uuid.UUID) (*SalesReturn, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.store[id]
+	if !ok {
+		return nil, ErrInvalidReturnTransition
+	}
+	if err := r.Reject(); err != nil {
 		return nil, err
 	}
 	return cloneReturn(r), nil

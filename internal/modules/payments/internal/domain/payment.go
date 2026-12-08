@@ -16,35 +16,36 @@ var (
 )
 
 type PaymentAllocation struct {
-	ID              uuid.UUID
-	InvoiceID       uuid.UUID
-	AllocatedAmount decimal.Decimal
+	ID              uuid.UUID       `json:"id"`
+	InvoiceID       uuid.UUID       `json:"invoice_id"`
+	AllocatedAmount decimal.Decimal `json:"allocated_amount"`
 }
 
 type Payment struct {
-	ID             uuid.UUID
-	TenantID       uuid.UUID
-	CompanyID      uuid.UUID
-	CustomerID     uuid.UUID
-	PaymentType    string
-	Amount         decimal.Decimal
-	Currency       string
-	IdempotencyKey string
-	Allocations    []PaymentAllocation
+	ID             uuid.UUID           `json:"id"`
+	TenantID       uuid.UUID           `json:"tenant_id"`
+	CompanyID      uuid.UUID           `json:"company_id"`
+	CustomerID     uuid.UUID           `json:"customer_id"`
+	PaymentType    string              `json:"payment_type"`
+	Amount         decimal.Decimal     `json:"amount"`
+	Currency       string              `json:"currency"`
+	IdempotencyKey string              `json:"idempotency_key"`
+	Allocations    []PaymentAllocation `json:"allocations"`
 }
 
 type Refund struct {
-	ID           uuid.UUID
-	TenantID     uuid.UUID
-	CompanyID    uuid.UUID
-	CustomerID   uuid.UUID
-	PaymentID    uuid.UUID
-	CreditNoteID uuid.UUID
-	Amount       decimal.Decimal
+	ID           uuid.UUID       `json:"id"`
+	TenantID     uuid.UUID       `json:"tenant_id"`
+	CompanyID    uuid.UUID       `json:"company_id"`
+	CustomerID   uuid.UUID       `json:"customer_id"`
+	PaymentID    uuid.UUID       `json:"payment_id"`
+	CreditNoteID uuid.UUID       `json:"credit_note_id"`
+	Amount       decimal.Decimal `json:"amount"`
+	Reason       string          `json:"reason"`
 }
 
 func NewPayment(id, tenant, company, customer uuid.UUID, paymentType string, amount decimal.Decimal, currency, idempotencyKey string) (*Payment, error) {
-	if amount.LessThanOrEqual(decimal.Zero) || paymentType == "" || (paymentType != "PAYMENT" && paymentType != "ADVANCE") {
+	if amount.LessThanOrEqual(decimal.Zero) || idempotencyKey == "" || paymentType == "" || (paymentType != "PAYMENT" && paymentType != "ADVANCE") {
 		return nil, ErrInvalidPaymentAmount
 	}
 	return &Payment{ID: id, TenantID: tenant, CompanyID: company, CustomerID: customer, PaymentType: paymentType, Amount: amount, Currency: currency, IdempotencyKey: idempotencyKey}, nil

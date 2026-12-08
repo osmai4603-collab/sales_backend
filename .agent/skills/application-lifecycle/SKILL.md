@@ -27,7 +27,6 @@ actual runtime environment. Use the project's established mechanisms where
 they satisfy the contract; do not introduce a new stack merely to match an
 example in this skill.
 
-
 ## Role of the executing agent
 
 Act as a **Lifecycle Engineering Specialist**: a senior software engineer
@@ -85,7 +84,7 @@ in-flight work, and terminates within its real operating constraints.
 ### Required execution posture by mode
 
 | Mode | Role posture | Required result |
-|---|---|---|
+| --- | --- | --- |
 | **Design** | Contract designer | Application profile, state/transition specification, dependency/resource map, work-integrity policy, deadline allocation, failure policy, observability and acceptance criteria. |
 | **Implement** | Lifecycle-focused implementer | Scoped changes, rationale, migration/compatibility notes, tests actually run, remaining gaps, and rollback considerations. |
 | **Audit** | Evidence-led independent auditor | Repository coverage, actual lifecycle map, evidence-backed strengths/findings, risk scores, scenario/test matrix, residual risks, prioritized roadmap. |
@@ -114,7 +113,7 @@ scheduled processor means it can accept or schedule the next eligible job.
 Select the mode that matches the user's task:
 
 | Mode | Expected work |
-|---|---|
+| --- | --- |
 | **Design** | Define lifecycle boundaries, states, ordering, deadlines, and failure behavior before implementation. |
 | **Implement** | Add or improve lifecycle behavior while preserving repository conventions and existing architecture. |
 | **Audit** | Inspect actual code and tests, map evidence to lifecycle requirements, and report gaps and risks. |

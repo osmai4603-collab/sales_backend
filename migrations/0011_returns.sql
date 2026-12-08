@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS sales_return_lines (
     order_line_id uuid,
     quantity numeric(18,4) NOT NULL CHECK (quantity > 0),
     unit_price numeric(18,4) NOT NULL CHECK (unit_price >= 0),
+    discount numeric(18,4) NOT NULL DEFAULT 0 CHECK (discount >= 0),
     tax_rate numeric(9,6) NOT NULL DEFAULT 0,
     net_amount numeric(18,4) NOT NULL DEFAULT 0,
     created_at timestamptz NOT NULL DEFAULT now()
