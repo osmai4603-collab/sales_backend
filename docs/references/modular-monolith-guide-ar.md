@@ -70,12 +70,12 @@
 
 ## 5. أين نستخدمه؟ (مثال تطبيقي من `accountant-integration`)
 
-في مشروعنا `accountant-integration`، تم اعتماد `Modular Monolith` كقرار معماري مركزي كما هو موثق في [وثيقة التصميم المعماري](../architecture/accountant-integration-architecture-spec-ar.md) و[دراسة DDD](../references/ddd-study-ar.md):
+في مشروع `sales_backend`، يُعتمد `Modular Monolith` كقرار معماري مركزي كما هو موثق في [المواصفة المعمارية](../SALES_BACKEND_ARCHITECTURE_AND_INTEGRATION_SPEC_V1.md) و[دراسة DDD](./ddd-study-ar.md):
 
 - **وحدة برمجية واحدة (`Go Module`):** تضم 10 مكونات منطقية بحدود واضحة (`connectors`, `ingestion`, `normalization`, `validation`, `identity`, `routing`, `mapping`, `orchestration`, `engine/gateway`, `reliability`, `reconciliation`, `security`).
 - **قاعدة بيانات مستقلة (`PostgreSQL`):** معزولة تماماً عن قاعدة بيانات المحرك المحاسبي `accountant_engine`.
 - **نقاط تشغيل متعددة من نفس الـ Monolith:**
-  - [`cmd/api`](../../cmd/api/main.go): مسار الاستقبال (`Data Plane`).
-  - [`cmd/worker`](../../cmd/worker/main.go): المعالجة الخلفية ومضيف `sdk.Engine` عبر `ACL`.
-  - [`cmd/admin`](../../cmd/admin/main.go): لوحة التحكم والمطابقة (`Control Plane`).
+  - `cmd/api`: مسار الاستقبال (`Data Plane`).
+  - `cmd/worker`: المعالجة الخلفية وOutbox والاستطلاع والمصالحة عبر `ACL`.
+  - `cmd/admin`: عمليات الصيانة والمصالحة اليدوية (`Control Plane`).
 - **نتيجة عملية:** بساطة في البناء والنشر والاختبار في المراحل الأولى (`MVP`)، مع إمكانية فصل أي مكون مستقبلاً إلى خدمة مستقلة عند وجود مبرر تشغيلي مثبت دون إعادة كتابة العقود أو الحدود.

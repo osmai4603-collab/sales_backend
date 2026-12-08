@@ -3,7 +3,7 @@
 - **تاريخ الإعداد:** 2026-12-04
 - **نوع الوثيقة:** بحث معماري معمّق مستند إلى المصادر الرسمية والموثوقة
 - **المصادر الأولية المعتمدة:** Alistair Cockburn (*Hexagonal Architecture / Ports and Adapters* 2005 و*Configurable Dependency*)، Alistair Cockburn & Juan Manuel Garrido de Paz (*Hexagonal Architecture Explained* 2024 و`jmgarridopaz.github.io`)، AWS Prescriptive Guidance (*Building Hexagonal Architectures on AWS*)، Microsoft Learn، Martin Fowler (*PresentationDomainDataLayering*)
-- **وثائق ذات صلة في المشروع:** [ARCHITECTURES_COMPARISON_AND_UNIFIED_GUIDE_AR.md](../../analysis/ARCHITECTURES_COMPARISON_AND_UNIFIED_GUIDE_AR.md)، [CLEAN_ARCHITECTURE_OFFICIAL_RESEARCH_AR.md](CLEAN_ARCHITECTURE_OFFICIAL_RESEARCH_AR.md)، [ONION_ARCHITECTURE_OFFICIAL_RESEARCH_AR.md](ONION_ARCHITECTURE_OFFICIAL_RESEARCH_AR.md)، [SIMILAR_AND_COMPLEMENTARY_ARCHITECTURES_OFFICIAL_RESEARCH_AR.md](SIMILAR_AND_COMPLEMENTARY_ARCHITECTURES_OFFICIAL_RESEARCH_AR.md)
+- **وثائق ذات صلة في المشروع:** [تحليل وحدات sales_backend](../../analysis/MODULAR_MONOLITH_AND_DDD_MODULE_ANALYSIS.md)، [CLEAN_ARCHITECTURE_OFFICIAL_RESEARCH_AR.md](CLEAN_ARCHITECTURE_OFFICIAL_RESEARCH_AR.md)، [ONION_ARCHITECTURE_OFFICIAL_RESEARCH_AR.md](ONION_ARCHITECTURE_OFFICIAL_RESEARCH_AR.md)، [SIMILAR_AND_COMPLEMENTARY_ARCHITECTURES_OFFICIAL_RESEARCH_AR.md](SIMILAR_AND_COMPLEMENTARY_ARCHITECTURES_OFFICIAL_RESEARCH_AR.md)
 
 ---
 

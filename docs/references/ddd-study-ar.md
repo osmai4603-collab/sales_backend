@@ -9,7 +9,7 @@
 | **المصادر الأساسية** | Eric Evans (Domain Language), Martin Fowler, Vaughn Vernon, Microsoft Architecture Center |
 | **تاريخ الإعداد** | 2 ديسمبر 2026 |
 
-> **ملاحظة تموضع (G2):** هذه وثيقة مرجع نظري عام. للتطبيق العملي على مكونات مشروع `accountant_integration` راجع [`../analysis/ddd-components/README.md`](../analysis/ddd-components/README.md).
+> **ملاحظة تموضع:** هذه وثيقة مرجع نظري عام. للتطبيق العملي راجع [تحليل وحدات sales_backend](../analysis/MODULAR_MONOLITH_AND_DDD_MODULE_ANALYSIS.md).
 
 ---
 

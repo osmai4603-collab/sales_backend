@@ -10,23 +10,23 @@
 يعتمد المشروع **المعمارية السداسية (Hexagonal / Ports & Adapters)** داخل نمط **Modular Monolith** مع **DDD الانتقائي** (100% استراتيجي + 20–30% تكتيكي بأسلوب Go المباشر)، وليس "المعمارية النظيفة" (Clean Architecture) بشكلها الحرفي:
 
 1. **المعمارية السداسية (`Ports & Adapters`):**
-   - **النواة صفرية التبعيات:** حزمة [`internal/contracts`](../../internal/contracts/doc.go) معزولة تماماً عن البنية التحتية وSDK المحرك.
+   - **النواة صفرية التبعيات:** حزمة الدومين وعقود تطبيق `sales_backend` تعزل المعنى التجاري عن البنية التحتية وSDK المحرك.
    - **المحولات (`Adapters`):**
-     - [`internal/persistence/postgres`](../../internal/persistence/postgres/schema/doc.go): محول التخزين المنفّذ لمنافذ (`Ports`) حزم المجال.
-     - [`internal/engine/gateway`](../../internal/engine/gateway/gateway.go): طبقة مكافحة الفساد (`ACL`) الوحيدة المسموح لها باستيراد `accountant_engine/pkg/sdk`.
-     - [`internal/connectors`](../../internal/connectors/doc.go): محولات الإدخال المعزولة عن التطبيع والمعالجة.
+     - منفذ PostgreSQL محول التخزين للطبقة الداخلية وحزم المجال.
+     - بوابة `integration/acl`: طبقة مكافحة الفساد الوحيدة المسموح لها بالاتصال بـ `accountant_integration`.
+     - محولات HTTP والـ worker: فصل الإدخال والتطبيع والمعالجة عن الدومين.
 2. **النمط الكلي (`Modular Monolith`):**
-   - مقسم إلى 10 مكونات منطقية بحدود صارمة، مع ثلاث نقاط تشغيل منفصلة: [`cmd/api`](../../cmd/api/main.go)، [`cmd/worker`](../../cmd/worker/main.go)، و[`cmd/admin`](../../cmd/admin/main.go).
+   - مقسم إلى وحدات منطقية بحدود صارمة، مع نقاط تشغيل منفصلة للمشروع المستهدف: `cmd/api` و`cmd/worker` و`cmd/admin` وفق [الخطة التفصيلية](../plans/phase-1-foundation-and-guardrails.md).
 3. **الفرق عن Clean Architecture الحرفية:**
    - يشترك المشروع مع Clean Architecture في **قاعدة الاعتماد للداخل (Dependency Rule)**، لكنه لا يتبع تقسيمها الطبقي الحرفي (`Entities / UseCases / Interface Adapters / Frameworks`) ولا ينشئ `Interactor/UseCase` منفصلاً لكل عملية، بل ينظم الحزم حول المكونات الوظيفية محاطة بمنافذ ومحولات.
 
-> للمزيد راجع: [المخطط التنفيذي لـ DDD التكتيكي بلغة Go](../analysis/ddd-components/05-TACTICAL-DDD-GO-BLUEPRINT.md) و[وثيقة التصميم المعماري](../architecture/accountant-integration-architecture-spec-ar.md).
+> للمزيد راجع: [الحوكمة المعمارية](../../docs/MODULAR_MONOLITH_AND_DDD_GOVERNANCE.md) و[مخطط وحدات المبيعات](../../docs/analysis/MODULAR_MONOLITH_AND_DDD_MODULE_ANALYSIS.md).
 
 ---
 
 ## 2. حالة التنفيذ الفعلية الحالية (بنيةً وسلوكاً)
 
-> **ملاحظة مواءمة (2026-12-05):** اكتملت المراحل `P1`–`P21` واعتمدت الجاهزية الإنتاجية. هذه الوثيقة تحتفظ بالمعايير العامة للتحقق المعماري (الأقسام 1 و3 و4). لمعرفة حالة التنفيذ الحالية والتفصيلية (المكونات المنفذة، الأدلة، والتغطية) ارجع إلى المرجع المعتمد: [CURRENT_PROJECT_STATUS.md](../../CURRENT_PROJECT_STATUS.md). الأقسام التاريخية أدناه (مثل الإشارة إلى "نهاية P1") لم تُعد تُستخدم كمصدر لحالة التنفيذ.
+> **ملاحظة مواءمة لمشروع sales_backend:** هذه الوثيقة مرجع عام للتحقق المعماري وليست مرجعًا لحالة تنفيذ مخطط آخر. حالة التنفيذ المعتمدة هي [phase-0-contract-alignment.md](../plans/phase-0-contract-alignment.md) وخطط P1–P6.
 
 ---
 

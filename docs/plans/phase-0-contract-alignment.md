@@ -58,7 +58,16 @@
 
 ## معايير الخروج (Exit Criteria)
 
-- [ ] حسم قرار أحداث الدفع/الردود مع `accountant_integration`.
-- [ ] توثيق عقد `Credit Exposure Sync` وتحديد `stale_threshold`.
-- [ ] اعتماد `OpenAPI v1.0` والقاموس الموحد.
-- [ ] وجود سجل ADR ومصفوفة `BR-*` جاهزة.
+- [x] حسم قرار أحداث الدفع/الردود مع `accountant_integration` توثيقيا كـ [ADR-001](../architecture/ADR/ADR-001-sales-posting-events.md)، مع بقاء التنفيذ المشترك مطلوبا.
+- [x] توثيق عقد `Credit Exposure Sync` وتحديد `stale_threshold = 15m` في [ADR-003](../architecture/ADR/ADR-003-credit-exposure-sync.md).
+- [x] اعتماد مسودة `OpenAPI v1.0` والقاموس الموحد في [openapi.yaml](../openapi/v1/openapi.yaml) و[ADR-004](../architecture/ADR/ADR-004-rest-and-state-contract.md).
+- [x] وجود سجل ADR ومصفوفة 76 قاعدة `BR-*` جاهزة في [ADR/README.md](../architecture/ADR/README.md) و[مصفوفة التتبع](../reports/BR_TRACEABILITY_MATRIX.md).
+
+## حالة بوابات التنفيذ خارج المستودع
+
+| البند | الحالة | الشرط للفتح الكامل |
+| :--- | :--- | :--- |
+| أحداث التحصيل والرد والتسوية في المحاسبة | معتمد عقديا؛ غير منفذ في المستودع الحالي | تنفيذ الأنواع وقواعد الاشتقاق في مستودع `accountant_integration` واختبار العقد |
+| حصر `ordering_key` بالنطاق | معتمد عقديا؛ غير منفذ في المستودع الحالي | تعديل lifecycle store والفهرس وإضافة الاختبارات في مستودع المحاسبة |
+| Endpoint مزامنة التعرض الائتماني | معتمد عقديا؛ غير متحقق تكامليا | توفير endpoint والاستجابة واختبار stale/reordering في مستودع المحاسبة وسales_backend |
+| كود sales_backend وGo migrations | غير موجود في workspace الحالي | إنشاء مشروع المصدر ثم تنفيذ P1–P6 واختبارات القبول |

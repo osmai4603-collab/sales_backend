@@ -3,7 +3,7 @@
 - **تاريخ الإعداد:** 2026-12-04
 - **نوع الوثيقة:** بحث معماري معمّق في الأنماط المشابهة والمكملة والبديلة للمعماريات المتمركزة حول المجال (`Clean`, `Onion`, `Hexagonal`)
 - **المصادر الأولية المعتمدة:** Ivar Jacobson (*OOSE* 1992)، Trygve Reenskaug & James Coplien (*DCI* 2009)، Robert C. Martin (*Screaming Architecture* 2011)، Gary Bernhardt (*Functional Core, Imperative Shell* 2012)، Herberto Graça (*Explicit Architecture* 2017)، Jimmy Bogard (*Vertical Slice Architecture* 2018)، Martin Fowler (*PresentationDomainDataLayering*), Mark Richards & Neal Ford (*Fundamentals of Software Architecture* 2020)
-- **وثائق ذات صلة في المشروع:** [ARCHITECTURES_COMPARISON_AND_UNIFIED_GUIDE_AR.md](../../analysis/ARCHITECTURES_COMPARISON_AND_UNIFIED_GUIDE_AR.md)، [CLEAN_ARCHITECTURE_OFFICIAL_RESEARCH_AR.md](CLEAN_ARCHITECTURE_OFFICIAL_RESEARCH_AR.md)، [ONION_ARCHITECTURE_OFFICIAL_RESEARCH_AR.md](ONION_ARCHITECTURE_OFFICIAL_RESEARCH_AR.md)، [HEXAGONAL_ARCHITECTURE_OFFICIAL_RESEARCH_AR.md](HEXAGONAL_ARCHITECTURE_OFFICIAL_RESEARCH_AR.md)، [modular-monolith-guide-ar.md](../modular-monolith-guide-ar.md)
+- **وثائق ذات صلة في المشروع:** [تحليل وحدات sales_backend](../../analysis/MODULAR_MONOLITH_AND_DDD_MODULE_ANALYSIS.md)، [CLEAN_ARCHITECTURE_OFFICIAL_RESEARCH_AR.md](CLEAN_ARCHITECTURE_OFFICIAL_RESEARCH_AR.md)، [ONION_ARCHITECTURE_OFFICIAL_RESEARCH_AR.md](ONION_ARCHITECTURE_OFFICIAL_RESEARCH_AR.md)، [HEXAGONAL_ARCHITECTURE_OFFICIAL_RESEARCH_AR.md](HEXAGONAL_ARCHITECTURE_OFFICIAL_RESEARCH_AR.md)، [modular-monolith-guide-ar.md](../modular-monolith-guide-ar.md)
 
 ---
 

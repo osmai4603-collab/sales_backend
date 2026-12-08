@@ -83,6 +83,6 @@
 
 ## التحقق ومعايير الخروج (Exit Criteria)
 
-- [ ] `go build ./cmd/...` ينجح دون أخطاء.
-- [ ] `go test -race ./tests/architecture/...` يمر بنسبة 100%.
-- [ ] `go vet ./...` يمر بلا تحذيرات.
+- [x] `go build ./cmd/...` ينجح دون أخطاء.
+- [x] `go test -race ./tests/architecture/...` يمر بنسبة 100%.
+- [x] `go vet ./...` يمر بلا تحذيرات.

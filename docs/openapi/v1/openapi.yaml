@@ -1,0 +1,310 @@
+openapi: 3.0.3
+info:
+  title: Sales Backend API
+  version: 1.0.0
+  description: REST contract for the sales modular monolith.
+servers:
+  - url: /api/v1
+
+security:
+  - BearerAuth: []
+
+parameters:
+  TenantId:
+    name: X-Tenant-ID
+    in: header
+    required: true
+    schema:
+      type: string
+  CompanyId:
+    name: X-Company-ID
+    in: header
+    required: true
+    schema:
+      type: string
+      format: uuid
+  CorrelationId:
+    name: X-Correlation-ID
+    in: header
+    required: true
+    schema:
+      type: string
+  IdempotencyKey:
+    name: Idempotency-Key
+    in: header
+    required: true
+    schema:
+      type: string
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    Cursor:
+      name: cursor
+      in: query
+      schema:
+        type: string
+    Limit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+        default: 50
+  schemas:
+    Decimal:
+      type: string
+      description: Exact decimal string. JSON numbers must not be used.
+      example: "30000.00"
+    UUID:
+      type: string
+      format: uuid
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        correlation_id:
+          type: string
+        details:
+          type: object
+          additionalProperties: true
+    Invoice:
+      type: object
+      required: [id, company_id, currency, commercial_status, accounting_status, total]
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        company_id:
+          $ref: '#/components/schemas/UUID'
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+        commercial_status:
+          type: string
+          enum: [DRAFT, APPROVED, COMMERCIAL_POSTED, CANCELLED, CREDITED]
+        accounting_status:
+          type: string
+          enum: [PENDING, ACCEPTED, POSTED, PARTIALLY_POSTED, REJECTED, RECONCILIATION_REQUIRED]
+        total:
+          $ref: '#/components/schemas/Decimal'
+    CreditExposure:
+      type: object
+      required:
+        - tenant_id
+        - company_id
+        - customer_ref
+        - currency
+        - open_ar_balance
+        - overdue_amount
+        - oldest_overdue_days
+        - as_of
+        - source_sequence
+      properties:
+        tenant_id:
+          type: string
+        company_id:
+          $ref: '#/components/schemas/UUID'
+        customer_ref:
+          type: string
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+        open_ar_balance:
+          $ref: '#/components/schemas/Decimal'
+        overdue_amount:
+          $ref: '#/components/schemas/Decimal'
+        oldest_overdue_days:
+          type: integer
+          minimum: 0
+        as_of:
+          type: string
+          format: date-time
+        source_sequence:
+          type: integer
+          format: int64
+
+paths:
+  /customers:
+    get:
+      tags: [customers]
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200': {description: Customer collection}
+    post:
+      tags: [customers]
+      parameters:
+        - $ref: '#/parameters/TenantId'
+        - $ref: '#/parameters/CompanyId'
+        - $ref: '#/parameters/CorrelationId'
+        - $ref: '#/parameters/IdempotencyKey'
+      responses:
+        '201': {description: Customer created}
+        '422': {description: Validation error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+
+  /catalog/items:
+    get:
+      tags: [catalog]
+      responses:
+        '200': {description: Catalog item collection}
+    post:
+      tags: [catalog]
+      parameters:
+        - $ref: '#/parameters/TenantId'
+        - $ref: '#/parameters/CompanyId'
+        - $ref: '#/parameters/CorrelationId'
+        - $ref: '#/parameters/IdempotencyKey'
+      responses:
+        '201': {description: Catalog item created}
+
+  /pricing/quotes:
+    post:
+      tags: [pricing]
+      parameters:
+        - $ref: '#/parameters/TenantId'
+        - $ref: '#/parameters/CompanyId'
+        - $ref: '#/parameters/CorrelationId'
+        - $ref: '#/parameters/IdempotencyKey'
+      responses:
+        '200': {description: Exact pricing breakdown}
+
+  /quotations:
+    post:
+      tags: [quotations]
+      parameters:
+        - $ref: '#/parameters/TenantId'
+        - $ref: '#/parameters/CompanyId'
+        - $ref: '#/parameters/CorrelationId'
+        - $ref: '#/parameters/IdempotencyKey'
+      responses:
+        '201': {description: Quotation created}
+
+  /orders:
+    post:
+      tags: [orders]
+      parameters:
+        - $ref: '#/parameters/TenantId'
+        - $ref: '#/parameters/CompanyId'
+        - $ref: '#/parameters/CorrelationId'
+        - $ref: '#/parameters/IdempotencyKey'
+      responses:
+        '201': {description: Sales order created}
+        '202': {description: Sales order requires approval}
+
+  /orders/{orderId}/deliveries:
+    post:
+      tags: [fulfillment]
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema: {$ref: '#/components/schemas/UUID'}
+        - $ref: '#/parameters/TenantId'
+        - $ref: '#/parameters/CompanyId'
+        - $ref: '#/parameters/CorrelationId'
+        - $ref: '#/parameters/IdempotencyKey'
+      responses:
+        '201': {description: Delivery recorded}
+
+  /invoices:
+    post:
+      tags: [invoicing]
+      parameters:
+        - $ref: '#/parameters/TenantId'
+        - $ref: '#/parameters/CompanyId'
+        - $ref: '#/parameters/CorrelationId'
+        - $ref: '#/parameters/IdempotencyKey'
+      responses:
+        '201':
+          description: Invoice created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invoice'
+
+  /invoices/{invoiceId}:
+    get:
+      tags: [invoicing]
+      parameters:
+        - name: invoiceId
+          in: path
+          required: true
+          schema: {$ref: '#/components/schemas/UUID'}
+        - $ref: '#/parameters/TenantId'
+        - $ref: '#/parameters/CompanyId'
+        - $ref: '#/parameters/CorrelationId'
+      responses:
+        '200':
+          description: Invoice state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invoice'
+
+  /payments:
+    post:
+      tags: [payments]
+      parameters:
+        - $ref: '#/parameters/TenantId'
+        - $ref: '#/parameters/CompanyId'
+        - $ref: '#/parameters/CorrelationId'
+        - $ref: '#/parameters/IdempotencyKey'
+      responses:
+        '201': {description: Payment recorded}
+
+  /returns:
+    post:
+      tags: [returns]
+      parameters:
+        - $ref: '#/parameters/TenantId'
+        - $ref: '#/parameters/CompanyId'
+        - $ref: '#/parameters/CorrelationId'
+        - $ref: '#/parameters/IdempotencyKey'
+      responses:
+        '201': {description: Return requested}
+
+  /integration/events/{eventId}:
+    get:
+      tags: [integration]
+      parameters:
+        - name: eventId
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/parameters/TenantId'
+        - $ref: '#/parameters/CompanyId'
+        - $ref: '#/parameters/CorrelationId'
+      responses:
+        '200': {description: Integration event status}
+        '404': {description: Event not found}
+
+  /credit/customers/{customerRef}/exposure:
+    get:
+      tags: [credit]
+      parameters:
+        - name: customerRef
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/parameters/TenantId'
+        - $ref: '#/parameters/CompanyId'
+        - $ref: '#/parameters/CorrelationId'
+      responses:
+        '200':
+          description: Credit exposure snapshot from accountant integration
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreditExposure'

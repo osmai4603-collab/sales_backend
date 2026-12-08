@@ -14,7 +14,10 @@
 | **مواصفات الوحدات التفصيلية** | [analysis/01-customers.md](./analysis/01-customers.md) – [analysis/14-security.md](./analysis/14-security.md) | حدود السياق، اللغة المشتركة، قواعد العمل (`BR-*`)، والضوابط التسعة لكل وحدة |
 | **الخطة التنفيذية الرئيسية** | [IMPLEMENTATION_PLAN_V1.md](./IMPLEMENTATION_PLAN_V1.md) | الخارطة الكلية (`P0`–`P6`) ومعايير الإنجاز العامة |
 | **خطط المراحل التفصيلية** | [plans/phase-0-contract-alignment.md](./plans/phase-0-contract-alignment.md) – [plans/phase-6-acceptance-and-readiness.md](./plans/phase-6-acceptance-and-readiness.md) | الخطوات التفصيلية، الجداول، الواجهات، ومعايير الخروج لكل مرحلة |
-| **مراجع DDD والمعمارية** | [references/DDD_AND_MODULAR_MONOLITH_REFERENCES.md](./references/DDD_AND_MODULAR_MONOLITH_REFERENCES.md) | المصادر الرسمية المعتمدة (Microsoft Learn, Spring Modulith, Go Docs) |
+| **قرارات المعمارية Phase 0** | [architecture/ADR/README.md](./architecture/ADR/README.md) | ADR-001 حتى ADR-005 لعقود التكامل والحالة والقواعد |
+| **عقد API الرسمي المسودة** | [openapi/v1/openapi.yaml](./openapi/v1/openapi.yaml) | مسارات REST والترويسات والقاموس الموحد ولقطة التعرض الائتماني |
+| **مصفوفة تتبع قواعد العمل** | [reports/BR_TRACEABILITY_MATRIX.md](./reports/BR_TRACEABILITY_MATRIX.md) | ربط 76 قاعدة BR بالمصدر وسيناريو القبول والحالة التنفيذية |
+| **مراجع DDD والمعمارية** | [references/README.md](./references/README.md) | فهرس المراجع المعمارية والتنظيمية ومصادرها |
 
 ---
 
