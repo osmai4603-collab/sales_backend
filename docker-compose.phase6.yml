@@ -23,7 +23,7 @@ services:
 
   migrate:
     build: .
-    command: ["./admin", "migrate"]
+    command: ["./migrate"]
     environment:
       DATABASE_URL: postgres://postgres:postgres@postgres:5432/sales_backend_test?sslmode=disable
     depends_on:

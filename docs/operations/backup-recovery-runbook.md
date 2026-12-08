@@ -15,6 +15,6 @@ For managed PostgreSQL, use the provider snapshot mechanism and retain it accord
 1. Restore the sales database snapshot to a recovery instance.
 2. Verify the migration set and outbox/integration tables.
 3. Start the API in read-only or maintenance mode.
-4. Run `go run ./cmd/admin migrate`.
+4. Run `go run ./cmd/migrate`.
 5. Start the worker and reconcile `RECONCILIATION_REQUIRED` events.
 6. Restore API traffic only after `/readyz` and accounting reconciliation checks pass.

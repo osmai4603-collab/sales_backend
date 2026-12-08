@@ -4,9 +4,16 @@
 
 Deploy in this order:
 
-1. Apply all SQL migrations with `go run ./cmd/admin migrate`.
+1. Apply all SQL migrations with `go run ./cmd/migrate`.
 2. Start `cmd/worker`.
 3. Start `cmd/api`.
+
+The migration command records each applied version and SHA-256 checksum in
+`schema_migrations`, applies each file transactionally, and serializes concurrent
+runs with a PostgreSQL advisory lock. Migration files must use contiguous versions
+starting at `0001` and are immutable after application: make schema changes in a
+new, higher-numbered migration. A checksum mismatch or missing historical file
+stops the migration run.
 
 Use `DATABASE_URL`, `JWT_SECRET`, `WEBHOOK_SECRET`, `ACCOUNTANT_INTEGRATION_URL`, and the server timeout variables from `configs/.env.example`.
 

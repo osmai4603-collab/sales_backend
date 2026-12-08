@@ -31,9 +31,11 @@ jobs:
           go-version: '1.26.3'
           cache: true
       - name: Apply migrations
-        run: go run ./cmd/admin migrate
+        run: go run ./cmd/migrate
       - name: Reapply migrations
-        run: go run ./cmd/admin migrate
+        run: go run ./cmd/migrate
+      - name: Migration runner PostgreSQL integration tests
+        run: MIGRATIONS_TEST_DATABASE_URL="$DATABASE_URL" go test ./internal/platform/migrate -count=1
       - name: Go test
         run: go test ./...
       - name: Go build

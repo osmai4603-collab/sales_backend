@@ -5,10 +5,9 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"path/filepath"
-	"sort"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/osmai4603-collab/sales_backend/internal/platform/migrate"
 )
 
 func main() {
@@ -22,7 +21,6 @@ func main() {
 		if err := runMigrations(context.Background(), "migrations"); err != nil {
 			log.Fatal(err)
 		}
-		fmt.Println("migrations applied")
 	case "reconcile":
 		count, err := runReconciliation(context.Background())
 		if err != nil {
@@ -47,35 +45,7 @@ func printUsage() {
 }
 
 func runMigrations(ctx context.Context, migrationsDir string) error {
-	databaseURL := os.Getenv("DATABASE_URL")
-	if databaseURL == "" {
-		return fmt.Errorf("DATABASE_URL is required")
-	}
-	pool, err := pgxpool.New(ctx, databaseURL)
-	if err != nil {
-		return fmt.Errorf("connect to PostgreSQL: %w", err)
-	}
-	defer pool.Close()
-
-	files, err := filepath.Glob(filepath.Join(migrationsDir, "*.sql"))
-	if err != nil {
-		return fmt.Errorf("find migrations: %w", err)
-	}
-	sort.Strings(files)
-	if len(files) == 0 {
-		return fmt.Errorf("no migrations found in %s", migrationsDir)
-	}
-	for _, file := range files {
-		sqlText, err := os.ReadFile(file)
-		if err != nil {
-			return fmt.Errorf("read migration %s: %w", file, err)
-		}
-		if _, err := pool.Exec(ctx, string(sqlText)); err != nil {
-			return fmt.Errorf("apply migration %s: %w", file, err)
-		}
-		fmt.Printf("applied %s\n", file)
-	}
-	return nil
+	return migrate.Run(ctx, os.Getenv("DATABASE_URL"), migrationsDir, os.Stdout)
 }
 
 func runReconciliation(ctx context.Context) (int64, error) {
