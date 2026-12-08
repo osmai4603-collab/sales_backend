@@ -1,0 +1,44 @@
+name: Phase 5 verification
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  postgres-and-contract:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: sales_backend_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d sales_backend_test"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+    env:
+      DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/sales_backend_test?sslmode=disable
+      ACCOUNTANT_INTEGRATION_URL: ${{ secrets.ACCOUNTANT_INTEGRATION_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.3'
+          cache: true
+      - name: Apply migrations
+        run: go run ./cmd/admin migrate
+      - name: Reapply migrations
+        run: go run ./cmd/admin migrate
+      - name: Go test
+        run: go test ./...
+      - name: Go build
+        run: go build ./...
+      - name: Architecture boundaries
+        run: go test ./tests/architecture/...
+      - name: Diff whitespace
+        run: git diff --check

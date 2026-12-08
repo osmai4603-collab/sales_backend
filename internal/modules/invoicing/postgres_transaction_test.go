@@ -1,6 +1,7 @@
 package invoicing
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"testing"
@@ -9,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/security"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/db"
+	"github.com/osmai4603-collab/sales_backend/internal/platform/eventbus"
 	"github.com/shopspring/decimal"
 )
 
@@ -55,7 +57,8 @@ func TestPostgresCreateAndPostInvoiceClosesRowsBetweenStatements(t *testing.T) {
 		}
 	}
 
-	service := NewPostgresInvoicingService(unitOfWork, nil, nil)
+	bus := eventbus.New()
+	service := NewPostgresInvoicingService(unitOfWork, bus, nil)
 	creatorContext := security.WithContext(ctx, security.AuthContext{
 		UserID: creatorID, TenantID: tenantID, CompanyID: companyID, CorrelationID: uuid.NewString(),
 	})
@@ -88,6 +91,40 @@ func TestPostgresCreateAndPostInvoiceClosesRowsBetweenStatements(t *testing.T) {
 	}
 	if len(snapshot) == 0 {
 		t.Fatal("expected a posted invoice snapshot")
+	}
+	var outboxPayload []byte
+	if err := rawPool.QueryRow(ctx, `
+		SELECT payload FROM integration_outbox
+		WHERE tenant_id=$1 AND company_id=$2 AND event_type='InvoiceCommercialPosted'
+		  AND payload ->> 'invoice_id' = $3::text
+		ORDER BY created_at DESC LIMIT 1`,
+		tenantID, companyID, invoice.ID.String()).Scan(&outboxPayload); err != nil {
+		t.Fatalf("read invoice outbox payload: %v", err)
+	}
+	if _, err := rawPool.Exec(ctx, `UPDATE products SET tax_code='NEW-TAX' WHERE id=$1`, productID); err != nil {
+		t.Fatalf("change product accounting mapping: %v", err)
+	}
+	if _, err := rawPool.Exec(ctx, `UPDATE sales_order_lines SET tax_code='NEW-TAX',tax_rate=99 WHERE id=$1`, orderLineID); err != nil {
+		t.Fatalf("change order line mapping: %v", err)
+	}
+	var snapshotAfter []byte
+	if err := rawPool.QueryRow(ctx, `SELECT posted_snapshot FROM sales_invoices WHERE id=$1`, invoice.ID).Scan(&snapshotAfter); err != nil {
+		t.Fatalf("read snapshot after mapping change: %v", err)
+	}
+	var outboxPayloadAfter []byte
+	if err := rawPool.QueryRow(ctx, `
+		SELECT payload FROM integration_outbox
+		WHERE tenant_id=$1 AND company_id=$2 AND event_type='InvoiceCommercialPosted'
+		  AND payload ->> 'invoice_id' = $3::text
+		ORDER BY created_at DESC LIMIT 1`,
+		tenantID, companyID, invoice.ID.String()).Scan(&outboxPayloadAfter); err != nil {
+		t.Fatalf("read outbox payload after mapping change: %v", err)
+	}
+	if !bytes.Equal(snapshot, snapshotAfter) {
+		t.Fatal("posted invoice snapshot changed after accounting mapping change")
+	}
+	if !bytes.Equal(outboxPayload, outboxPayloadAfter) {
+		t.Fatal("InvoiceCommercialPosted outbox payload changed after accounting mapping change")
 	}
 	if _, err := service.ApproveAndPostInvoice(approverContext, invoice.ID, approverID); err != ErrInvoiceImmutable {
 		t.Fatalf("expected posted invoice to remain immutable, got %v", err)

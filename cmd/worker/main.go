@@ -18,6 +18,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/osmai4603-collab/sales_backend/internal/modules/credit"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/integration"
 	"github.com/shopspring/decimal"
 )
@@ -157,7 +158,8 @@ func publishOne(ctx context.Context, pool *pgxpool.Pool, baseURL string, maxAtte
 	defer resp.Body.Close()
 	responseBody, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	recordAttempt(ctx, pool, event, resp.StatusCode, eventAttemptCode(resp.StatusCode), string(responseBody))
-	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+	classification := classifyPublisherStatus(resp.StatusCode)
+	if classification == "SUCCESS" {
 		_, _ = pool.Exec(ctx, `UPDATE integration_outbox SET status='SUBMITTED', published_at=NOW() WHERE event_id=$1`, event.EventID)
 		upsertAccountingReference(ctx, pool, event, "SUBMITTED", "", "")
 		if accountantEventID := responseEventID(responseBody); accountantEventID != "" {
@@ -168,7 +170,7 @@ func publishOne(ctx context.Context, pool *pgxpool.Pool, baseURL string, maxAtte
 		}
 		return
 	}
-	if resp.StatusCode == http.StatusRequestTimeout || resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
+	if classification == "RETRY" {
 		classifyRetry(ctx, pool, event, maxAttempts, resp.StatusCode, "RETRYABLE_ERROR", string(responseBody))
 		return
 	}
@@ -285,6 +287,19 @@ func eventAttemptCode(status int) string {
 	return fmt.Sprintf("HTTP_%d", status)
 }
 
+func classifyPublisherStatus(status int) string {
+	switch {
+	case status >= 200 && status < 300:
+		return "SUCCESS"
+	case status == http.StatusRequestTimeout || status == http.StatusTooManyRequests || status >= 500:
+		return "RETRY"
+	case status == http.StatusBadRequest || status == http.StatusUnprocessableEntity:
+		return "ADMIN_ACTION_REQUIRED"
+	default:
+		return "ADMIN_ACTION_REQUIRED"
+	}
+}
+
 func recordAttempt(ctx context.Context, pool *pgxpool.Pool, event outboxEvent, httpStatus int, code, message string) {
 	_, _ = pool.Exec(ctx, `
 		INSERT INTO integration_attempts (event_id, attempt_no, http_status, error_code, error_message)
@@ -374,6 +389,17 @@ func pollStatuses(ctx context.Context, pool *pgxpool.Pool, baseURL string) {
 	}
 }
 
+func isKnownAccountingStatus(status string) bool {
+	switch status {
+	case "RECEIVED", "ACCEPTED", "QUEUED", "PROCESSING", "SUBMITTED", "PARTIALLY_POSTED",
+		"RETRY_WAIT", "POSTED", "NO_FINANCIAL_IMPACT", "REJECTED", "ENGINE_REJECTED",
+		"RECONCILIATION_REQUIRED", "TERMINAL_FAILED":
+		return true
+	default:
+		return false
+	}
+}
+
 func pollOne(ctx context.Context, pool *pgxpool.Pool, baseURL string, event outboxEvent) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/v1/inbound/sales/events/"+url.PathEscape(event.PollEventID), nil)
 	if err != nil {
@@ -388,7 +414,8 @@ func pollOne(ctx context.Context, pool *pgxpool.Pool, baseURL string, event outb
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusNotFound {
-		_, _ = pool.Exec(ctx, `UPDATE integration_outbox SET status='PUBLISH_RETRY_WAIT', next_attempt_at=NOW() WHERE event_id=$1`, event.EventID)
+		_, _ = pool.Exec(ctx, `UPDATE integration_outbox SET status='RECONCILIATION_REQUIRED', next_attempt_at=NOW() WHERE event_id=$1`, event.EventID)
+		upsertAccountingReference(ctx, pool, event, "RECONCILIATION_REQUIRED", "STATUS_NOT_FOUND", "status endpoint returned 404")
 		return
 	}
 	if resp.StatusCode != http.StatusOK {
@@ -408,11 +435,7 @@ func pollOne(ctx context.Context, pool *pgxpool.Pool, baseURL string, event outb
 	if status == "" {
 		status = envelope.Status
 	}
-	switch status {
-	case "RECEIVED", "ACCEPTED", "QUEUED", "PROCESSING", "SUBMITTED", "PARTIALLY_POSTED",
-		"RETRY_WAIT", "POSTED", "NO_FINANCIAL_IMPACT", "REJECTED", "ENGINE_REJECTED",
-		"RECONCILIATION_REQUIRED", "TERMINAL_FAILED":
-	default:
+	if !isKnownAccountingStatus(status) {
 		log.Printf("accounting service returned unknown status %q for %s", status, event.EventID)
 		return
 	}
@@ -536,34 +559,21 @@ func syncCreditExposure(ctx context.Context, pool *pgxpool.Pool, baseURL string)
 			log.Printf("invalid credit exposure scope or values for customer %s", customer.customerRef)
 			continue
 		}
-		if _, err := decimal.NewFromString(exposure.OpenARBalance); err != nil {
-			log.Printf("invalid open_ar_balance for customer %s: %v", customer.customerRef, err)
+		openAR, openARErr := decimal.NewFromString(exposure.OpenARBalance)
+		overdue, overdueErr := decimal.NewFromString(exposure.OverdueAmount)
+		if openARErr != nil || overdueErr != nil {
+			log.Printf("invalid credit exposure amounts for customer %s", customer.customerRef)
 			continue
 		}
-		if _, err := decimal.NewFromString(exposure.OverdueAmount); err != nil {
-			log.Printf("invalid overdue_amount for customer %s: %v", customer.customerRef, err)
-			continue
-		}
-		result, err := pool.Exec(ctx, `
-				INSERT INTO credit_exposure_snapshots
-				    (tenant_id,company_id,customer_ref,currency,open_ar_balance,overdue_amount,oldest_overdue_days,
-				     as_of,source_sequence,synced_at,expires_at)
-				VALUES ($1,$2,$3,$4,$5::numeric,$6::numeric,$7,$8,$9,NOW(),$8+INTERVAL '15 minutes')
-				ON CONFLICT (tenant_id,company_id,customer_ref,currency)
-				DO UPDATE SET open_ar_balance=EXCLUDED.open_ar_balance,overdue_amount=EXCLUDED.overdue_amount,
-				              oldest_overdue_days=EXCLUDED.oldest_overdue_days,as_of=EXCLUDED.as_of,
-				              source_sequence=EXCLUDED.source_sequence,synced_at=NOW(),expires_at=EXCLUDED.expires_at
-				WHERE EXCLUDED.as_of > credit_exposure_snapshots.as_of
-				  AND EXCLUDED.source_sequence > credit_exposure_snapshots.source_sequence`,
-			customer.tenantID, customer.companyID, customer.customerRef, exposure.Currency,
-			exposure.OpenARBalance, exposure.OverdueAmount, exposure.OldestOverdueDays,
-			exposure.AsOf, exposure.SourceSequence)
+		err = credit.NewExposureSnapshotSyncer(pool).Sync(ctx, credit.ExposureSnapshotInput{
+			TenantID: customer.tenantID, CompanyID: customer.companyID,
+			CustomerRef: exposure.CustomerRef, Currency: exposure.Currency,
+			OpenARBalance: openAR, OverdueAmount: overdue,
+			OldestOverdueDays: exposure.OldestOverdueDays,
+			AsOf:              exposure.AsOf, SourceSequence: exposure.SourceSequence,
+		})
 		if err != nil {
 			log.Printf("store credit exposure for customer %s: %v", customer.customerRef, err)
-			continue
-		}
-		if result.RowsAffected() == 0 {
-			log.Printf("ignored stale credit exposure for customer %s", customer.customerRef)
 		}
 	}
 }

@@ -67,6 +67,8 @@
 
 ## معايير الخروج (Exit Criteria)
 
-- [ ] اجتياز Contract Tests ضد البنية الفعلية لـ `accountant_integration` (`inboundWireEvent` و`financialPayload`).
+- [ ] اجتياز Contract Tests ضد البنية الفعلية لـ `accountant_integration` (`inboundWireEvent` و`financialPayload`)؛ البيئة الحالية مسجلة كـ`BLOCKED` لعدم توفر `ACCOUNTANT_INTEGRATION_URL`.
 - [ ] اجتياز اختبارات `BR-INT-01..06` و`BR-REP-01..04`.
-- [ ] اجتياز `boundaries_test.go` (عدم استيراد أي وحدة تجارية لـ `integration` أو `sales_reporting`).
+- [x] اجتياز `boundaries_test.go` (عدم استيراد أي وحدة تجارية لـ `integration` أو `sales_reporting`).
+
+سجل التحقق المحلي والبيئي مضاف في [خطة إكمال المرحلة الخامسة](./phase-5-completion-plan.md). تم توفير PostgreSQL وContract Test وCredit Exposure كبوابات pipeline، ولا تُعتبر البوابات الخارجية ناجحة إلا عند تشغيل الخدمة.

@@ -171,3 +171,54 @@ func TestMapEventRejectsUnknownType(t *testing.T) {
 		t.Fatal("expected unmapped event type to be rejected")
 	}
 }
+
+func TestMapAllAccountingEventTypes(t *testing.T) {
+	tenantID, companyID, aggregateID, eventID := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	now := time.Now().UTC()
+	cases := []struct {
+		eventType string
+		wireType  string
+		payload   map[string]any
+	}{
+		{"OrderConfirmed", "sales.order.confirmed", map[string]any{"order_id": aggregateID.String()}},
+		{"DeliveryCompleted", "sales.delivery.completed", map[string]any{"delivery_id": aggregateID.String()}},
+		{"InvoiceCommercialPosted", "sales.invoice.posted", map[string]any{"invoice_id": aggregateID.String()}},
+		{"CreditNoteIssued", "sales.credit_note.issued", map[string]any{"credit_note_id": aggregateID.String(), "original_invoice_id": uuid.NewString()}},
+		{"DebitNoteIssued", "sales.debit_note.issued", map[string]any{"debit_note_id": aggregateID.String()}},
+		{"AdvanceReceived", "sales.advance.received", map[string]any{"payment_id": aggregateID.String()}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.eventType, func(t *testing.T) {
+			payload := tc.payload
+			payload["document_id"] = tc.eventType + "-1"
+			payload["customer_ref"] = "customer-contract"
+			payload["currency"] = "USD"
+			payload["subtotal"] = "10"
+			payload["discount"] = "0"
+			payload["tax"] = "1"
+			payload["total"] = "11"
+			if tc.eventType != "AdvanceReceived" {
+				payload["lines"] = []map[string]string{{"line_id": "line-1", "item_ref": "sku-1", "quantity": "1", "unit": "EA", "unit_price": "10", "net_amount": "10"}}
+				payload["taxes"] = []map[string]string{{"tax_code": "VAT", "rate": "0.10", "amount": "1"}}
+			} else {
+				payload["tax"] = "0"
+				payload["total"] = "10"
+			}
+			event, err := MapEvent(SourceEvent{
+				EventID: eventID, EventType: tc.eventType, TenantID: tenantID,
+				CompanyID: companyID, AggregateID: aggregateID, OccurredAt: now, Payload: payload,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantTotal := "11"
+			if tc.eventType == "AdvanceReceived" {
+				wantTotal = "10"
+			}
+			if event.EventType != tc.wireType || event.Payload.Totals == nil ||
+				event.Payload.Totals.Subtotal == "" || event.Payload.Totals.Total != wantTotal {
+				t.Fatalf("unexpected contract mapping: %+v", event)
+			}
+		})
+	}
+}

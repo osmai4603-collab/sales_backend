@@ -22,7 +22,6 @@ func (tx *projectionTx) Exec(_ context.Context, query string, args ...any) (pgco
 	tx.args = args
 	return pgconn.NewCommandTag("INSERT 0 1"), nil
 }
-
 func (*projectionTx) Query(context.Context, string, ...any) (pgx.Rows, error) {
 	panic("unexpected query")
 }
@@ -30,11 +29,7 @@ func (*projectionTx) Query(context.Context, string, ...any) (pgx.Rows, error) {
 var _ db.Tx = (*projectionTx)(nil)
 
 func TestProjectionMetricsPreserveDecimalPrecision(t *testing.T) {
-	amount, quantity, status, err := projectionMetrics([]byte(`{
-		"total":"123456789012345.6789",
-		"fulfillment_status":"Completed",
-		"lines":[{"quantity":"0.1"},{"ordered_quantity":"0.2"}]
-	}`))
+	amount, quantity, status, err := projectionMetrics([]byte(`{"total":"123456789012345.6789","fulfillment_status":"Completed","lines":[{"quantity":"0.1"},{"ordered_quantity":"0.2"}]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,5 +63,27 @@ func TestProjectionHandlerIsIdempotentByEventID(t *testing.T) {
 	}
 	if tx.args[0] != eventID || tx.args[4] != aggregateID || tx.args[6] != "10.25" {
 		t.Fatalf("unexpected projection args: %#v", tx.args)
+	}
+}
+
+func TestReportingQueriesRequireTenantAndCompanyScope(t *testing.T) {
+	q := ReportingQueries{}
+	validID := uuid.New()
+	if _, err := q.GetSalesSummary(context.Background(), uuid.Nil, validID, "2026-12-01", "2026-12-08"); err == nil {
+		t.Fatal("sales summary accepted an empty tenant scope")
+	}
+	if _, err := q.GetFulfillmentBacklog(context.Background(), validID, uuid.Nil); err == nil {
+		t.Fatal("backlog accepted an empty company scope")
+	}
+	if _, err := q.GetCommercialAging(context.Background(), uuid.Nil, validID, 1, 50); err == nil {
+		t.Fatal("aging accepted an empty tenant scope")
+	}
+}
+
+func TestSalesSummaryRejectsInvalidDateRange(t *testing.T) {
+	q := ReportingQueries{}
+	tenantID, companyID := uuid.New(), uuid.New()
+	if _, err := q.GetSalesSummary(context.Background(), tenantID, companyID, "2026-12-08", "2026-12-01"); err == nil {
+		t.Fatal("sales summary accepted a reversed date range")
 	}
 }

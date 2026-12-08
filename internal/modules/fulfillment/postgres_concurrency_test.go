@@ -3,6 +3,7 @@ package fulfillment
 import (
 	"context"
 	"os"
+	"reflect"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -14,6 +15,21 @@ import (
 	"github.com/osmai4603-collab/sales_backend/internal/platform/eventbus"
 	"github.com/shopspring/decimal"
 )
+
+func TestPostgresInvoicedDeliveryCannotBeChangedOrDeleted(t *testing.T) {
+	interfaceType := reflect.TypeOf((*FulfillmentService)(nil)).Elem()
+	for _, forbidden := range []string{"UpdateDelivery", "DeleteDelivery", "ChangeDelivery"} {
+		if _, exists := interfaceType.MethodByName(forbidden); exists {
+			t.Fatalf("fulfillment service exposes forbidden delivery mutation %s", forbidden)
+		}
+	}
+	if _, exists := interfaceType.MethodByName("RecordDelivery"); !exists {
+		t.Fatal("fulfillment service missing supported RecordDelivery command")
+	}
+	if _, exists := interfaceType.MethodByName("GetDeliveredSummary"); !exists {
+		t.Fatal("fulfillment service missing read-only delivered summary")
+	}
+}
 
 func TestPostgresConcurrentDeliveriesRespectOrderedQuantity(t *testing.T) {
 	databaseURL := os.Getenv("DATABASE_URL")

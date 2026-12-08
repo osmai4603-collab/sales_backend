@@ -322,7 +322,8 @@ func (s *postgresOrderService) ConfirmOrder(ctx context.Context, id uuid.UUID) (
 		}
 		rows.Close()
 		lineRows, err := tx.Query(ctx, `
-			SELECT id,product_id,uom_id,ordered_quantity,delivered_quantity,invoiced_quantity,unit_price,tax_code,net_amount
+			SELECT id,product_id,uom_id,ordered_quantity,delivered_quantity,invoiced_quantity,
+			       unit_price,line_discount_pct,tax_rate,tax_code,net_amount
 			FROM sales_order_lines WHERE order_id=$1`, id)
 		if err != nil {
 			return err
@@ -330,7 +331,9 @@ func (s *postgresOrderService) ConfirmOrder(ctx context.Context, id uuid.UUID) (
 		defer lineRows.Close()
 		for lineRows.Next() {
 			var l OrderLine
-			if err := lineRows.Scan(&l.ID, &l.ProductID, &l.UOMID, &l.OrderedQuantity, &l.DeliveredQuantity, &l.InvoicedQuantity, &l.UnitPrice, &l.TaxCode, &l.NetAmount); err != nil {
+			if err := lineRows.Scan(&l.ID, &l.ProductID, &l.UOMID, &l.OrderedQuantity,
+				&l.DeliveredQuantity, &l.InvoicedQuantity, &l.UnitPrice,
+				&l.LineDiscountPct, &l.TaxRate, &l.TaxCode, &l.NetAmount); err != nil {
 				return err
 			}
 			o.Lines = append(o.Lines, l)
@@ -477,6 +480,9 @@ func (s *postgresOrderService) ApproveOrder(ctx context.Context, id uuid.UUID, a
 	if !ok {
 		return nil, security.ErrUnauthorized
 	}
+	if err := security.NewAuthorizer().Authorize(ctx, "sales.approve"); err != nil {
+		return nil, ErrInvalidApproval
+	}
 	if err := security.NewAuthorizer().CheckSegregationOfDuties(ctx, "approve_discount", requester); err != nil && approvalType == "DISCOUNT" {
 		return nil, ErrSegregationOfDuties
 	}
@@ -588,6 +594,27 @@ func (s *postgresOrderService) GetOrderSnapshot(ctx context.Context, id uuid.UUI
 		o := &SalesOrder{ID: id, TenantID: auth.TenantID, CompanyID: auth.CompanyID}
 		if err := rows.Scan(&o.OrderStatus, &o.FulfillmentStatus, &o.InvoicingStatus, &o.PaymentStatus, &o.InvoicingPolicy,
 			&o.Version, &o.Subtotal, &o.DiscountTotal, &o.TaxTotal, &o.Total, &o.CustomerID, &o.OrderNumber); err != nil {
+			return err
+		}
+		rows.Close()
+		lineRows, err := tx.Query(ctx, `
+			SELECT id,product_id,uom_id,ordered_quantity,delivered_quantity,invoiced_quantity,
+			       unit_price,line_discount_pct,tax_rate,tax_code,net_amount
+			FROM sales_order_lines WHERE order_id=$1`, id)
+		if err != nil {
+			return err
+		}
+		defer lineRows.Close()
+		for lineRows.Next() {
+			var line OrderLine
+			if err := lineRows.Scan(&line.ID, &line.ProductID, &line.UOMID, &line.OrderedQuantity,
+				&line.DeliveredQuantity, &line.InvoicedQuantity, &line.UnitPrice,
+				&line.LineDiscountPct, &line.TaxRate, &line.TaxCode, &line.NetAmount); err != nil {
+				return err
+			}
+			o.Lines = append(o.Lines, line)
+		}
+		if err := lineRows.Err(); err != nil {
 			return err
 		}
 		result = cloneOrder(o)

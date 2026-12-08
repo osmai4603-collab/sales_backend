@@ -12,7 +12,7 @@ import (
 func TestAppendOnlyAuditTablesWhenPostgresIsAvailable(t *testing.T) {
 	databaseURL := os.Getenv("DATABASE_URL")
 	if databaseURL == "" {
-		t.Fatal("DATABASE_URL is required for PostgreSQL integration tests")
+		t.Skip("DATABASE_URL is required for PostgreSQL integration tests")
 	}
 	pool, err := pgxpool.New(context.Background(), databaseURL)
 	if err != nil {
