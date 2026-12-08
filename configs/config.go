@@ -9,6 +9,8 @@ import (
 type Config struct {
 	DatabaseURL       string
 	Addr              string
+	JWTSecret         string
+	WebhookSecret     string
 	DrainDelay        time.Duration
 	ShutdownTimeout   time.Duration
 	ReadHeaderTimeout time.Duration
@@ -21,6 +23,8 @@ func Load() (Config, error) {
 	cfg := Config{
 		DatabaseURL:       envOr("DATABASE_URL", ""),
 		Addr:              envOr("HTTP_ADDR", ":8080"),
+		JWTSecret:         envOr("JWT_SECRET", ""),
+		WebhookSecret:     envOr("WEBHOOK_SECRET", ""),
 		DrainDelay:        durationOr("SERVER_DRAIN_DELAY", 5*time.Second),
 		ShutdownTimeout:   durationOr("SERVER_SHUTDOWN_TIMEOUT", 30*time.Second),
 		ReadHeaderTimeout: durationOr("SERVER_READ_HEADER_TIMEOUT", 5*time.Second),
@@ -30,6 +34,12 @@ func Load() (Config, error) {
 	}
 	if cfg.DatabaseURL == "" {
 		return Config{}, fmt.Errorf("DATABASE_URL is required")
+	}
+	if cfg.JWTSecret == "" {
+		return Config{}, fmt.Errorf("JWT_SECRET is required")
+	}
+	if cfg.WebhookSecret == "" {
+		return Config{}, fmt.Errorf("WEBHOOK_SECRET is required")
 	}
 	return cfg, nil
 }

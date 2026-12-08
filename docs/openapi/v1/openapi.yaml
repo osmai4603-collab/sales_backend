@@ -289,7 +289,7 @@ paths:
         '200': {description: Integration event status}
         '404': {description: Event not found}
 
-  /credit/customers/{customerRef}/exposure:
+  /outbound/customers/{customerRef}/exposure:
     get:
       tags: [credit]
       parameters:
@@ -308,3 +308,15 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CreditExposure'
+        '404':
+          description: No exposure snapshot exists for the customer and company
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Credit exposure source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'

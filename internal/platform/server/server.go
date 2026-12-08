@@ -32,21 +32,36 @@ type Server struct {
 	ready      atomic.Bool
 }
 
-func New(cfg Config, checkReady ReadinessChecker) *Server {
+func New(cfg Config, checkReady ReadinessChecker, middleware ...func(http.Handler) http.Handler) *Server {
 	mux := http.NewServeMux()
 	s := &Server{checkReady: checkReady, cfg: cfg}
 	s.ready.Store(true)
 	mux.HandleFunc("/healthz", s.liveness)
 	mux.HandleFunc("/readyz", s.readiness)
+	handler := http.Handler(mux)
+	for i := len(middleware) - 1; i >= 0; i-- {
+		handler = wrapExceptHealth(handler, middleware[i])
+	}
 	s.httpServer = &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           mux,
+		Handler:           handler,
 		ReadHeaderTimeout: cfg.ReadHeaderTimeout,
 		ReadTimeout:       cfg.ReadTimeout,
 		WriteTimeout:      cfg.WriteTimeout,
 		IdleTimeout:       cfg.IdleTimeout,
 	}
 	return s
+}
+
+func wrapExceptHealth(next http.Handler, middleware func(http.Handler) http.Handler) http.Handler {
+	protected := middleware(next)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/healthz" || r.URL.Path == "/readyz" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		protected.ServeHTTP(w, r)
+	})
 }
 
 func (s *Server) liveness(w http.ResponseWriter, _ *http.Request) {

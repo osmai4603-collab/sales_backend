@@ -4,9 +4,11 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"net/http"
 	"os"
 
 	"github.com/osmai4603-collab/sales_backend/configs"
+	"github.com/osmai4603-collab/sales_backend/internal/modules/security"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/db"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/server"
 )
@@ -32,7 +34,9 @@ func main() {
 		IdleTimeout:       cfg.IdleTimeout,
 		DrainDelay:        cfg.DrainDelay,
 		ShutdownTimeout:   cfg.ShutdownTimeout,
-	}, pool.Ping)
+	}, pool.Ping, func(next http.Handler) http.Handler {
+		return security.JWTClaimsMiddleware(next, []byte(cfg.JWTSecret))
+	})
 
 	log.Printf("sales backend API listening on %s", cfg.Addr)
 	if err := httpServer.RunUntilSignal(); err != nil {
