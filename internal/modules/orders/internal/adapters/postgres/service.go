@@ -9,9 +9,12 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/audit"
+	"github.com/osmai4603-collab/sales_backend/internal/modules/catalog"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/credit"
+	"github.com/osmai4603-collab/sales_backend/internal/modules/customers"
 	orderapplication "github.com/osmai4603-collab/sales_backend/internal/modules/orders/internal/application"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/orders/internal/domain"
+	"github.com/osmai4603-collab/sales_backend/internal/modules/pricing"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/security"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/db"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/eventbus"
@@ -37,15 +40,36 @@ var (
 )
 
 type postgresOrderService struct {
-	uow   db.UnitOfWork
-	bus   eventbus.EventBus
-	audit audit.AuditRecorder
+	uow            db.UnitOfWork
+	bus            eventbus.EventBus
+	audit          audit.AuditRecorder
+	customerReader customers.CustomerReader
+	catalogReader  catalog.CatalogReader
+	pricingReader  pricing.PricingReader
+	creditReader   credit.CreditReader
 }
 
 const orderPriceListOrderBy = "(pl.customer_id=$5) DESC NULLS LAST,pl.priority,pl.valid_from DESC"
 
-func NewService(uow db.UnitOfWork, bus eventbus.EventBus, recorder audit.AuditRecorder) *postgresOrderService {
-	return &postgresOrderService{uow: uow, bus: bus, audit: recorder}
+func NewService(uow db.UnitOfWork, bus eventbus.EventBus, recorder audit.AuditRecorder, readers ...any) *postgresOrderService {
+	service := &postgresOrderService{uow: uow, bus: bus, audit: recorder}
+	service.customerReader = customers.NewPostgresCustomerReader()
+	service.catalogReader = catalog.NewPostgresCatalogReader()
+	service.pricingReader = pricing.NewPostgresPricingReader()
+	service.creditReader = credit.NewPostgresCreditReader()
+	for _, reader := range readers {
+		switch typed := reader.(type) {
+		case customers.CustomerReader:
+			service.customerReader = typed
+		case catalog.CatalogReader:
+			service.catalogReader = typed
+		case pricing.PricingReader:
+			service.pricingReader = typed
+		case credit.CreditReader:
+			service.creditReader = typed
+		}
+	}
+	return service
 }
 
 func (s *postgresOrderService) CreateOrder(ctx context.Context, order *SalesOrder) (*SalesOrder, error) {
@@ -71,80 +95,53 @@ func (s *postgresOrderService) CreateOrder(ctx context.Context, order *SalesOrde
 	created.TenantID = auth.TenantID
 	created.CompanyID = auth.CompanyID
 	err = s.uow.WithinTx(ctx, func(tx db.Tx) error {
-		customerRows, err := tx.Query(ctx, `
-			SELECT default_currency,customer_ref FROM customers
-			WHERE id=$1 AND tenant_id=$2 AND company_id=$3 AND status='Active' FOR UPDATE`,
-			created.CustomerID, auth.TenantID, auth.CompanyID)
+		customer, err := s.customerReader.GetActiveCustomerForOrder(ctx, tx, auth.TenantID, auth.CompanyID, created.CustomerID)
 		if err != nil {
-			return err
-		}
-		customerExists := customerRows.Next()
-		var customerCurrency, customerRef string
-		if customerExists {
-			if err := customerRows.Scan(&customerCurrency, &customerRef); err != nil {
-				customerRows.Close()
-				return err
+			if errors.Is(err, customers.ErrValidation) {
+				return ErrEmptyOrInvalidOrder
 			}
-		}
-		if err := customerRows.Err(); err != nil {
-			customerRows.Close()
 			return err
 		}
-		customerRows.Close()
-		if !customerExists {
+		customerRef := customer.CustomerRef
+		if !strings.EqualFold(strings.TrimSpace(customer.DefaultCurrency), strings.TrimSpace(created.Currency)) {
 			return ErrEmptyOrInvalidOrder
 		}
-		if !strings.EqualFold(strings.TrimSpace(customerCurrency), strings.TrimSpace(created.Currency)) {
+		if !customer.HasDefaultBillingAddress {
+			return ErrEmptyOrInvalidOrder
+		}
+		if strings.TrimSpace(customerRef) == "" {
 			return ErrEmptyOrInvalidOrder
 		}
 		var maximumDiscount decimal.Decimal
-		roleRows, err := tx.Query(ctx, `
-			SELECT coalesce(max(max_role_discount_pct),0) FROM discount_rules
-			WHERE tenant_id=$1 AND company_id=$2 AND is_active AND role_code=ANY($3::text[])`,
-			auth.TenantID, auth.CompanyID, auth.Roles)
+		maximumDiscount, err = s.pricingReader.GetMaximumRoleDiscount(ctx, tx, auth.TenantID, auth.CompanyID, auth.Roles)
 		if err != nil {
 			return err
 		}
-		if roleRows.Next() {
-			if err := roleRows.Scan(&maximumDiscount); err != nil {
-				roleRows.Close()
-				return err
-			}
-		}
-		roleRows.Close()
 		requiresDiscountApproval := false
 		created.Subtotal, created.DiscountTotal, created.TaxTotal = decimal.Zero, decimal.Zero, decimal.Zero
 		for i := range created.Lines {
 			line := &created.Lines[i]
-			priceRows, err := tx.Query(ctx, `
-				SELECT p.tax_code,pli.unit_price,pli.tax_rate
-				FROM products p
-				JOIN units_of_measure u ON u.id=$2
-				JOIN price_list_items pli ON pli.product_id=p.id AND pli.uom_id=u.id
-				JOIN price_lists pl ON pl.id=pli.price_list_id
-				WHERE p.id=$1 AND p.tenant_id=$3 AND p.company_id=$4 AND p.is_sellable
-				  AND u.tenant_id=$3 AND u.company_id=$4
-				  AND pl.tenant_id=$3 AND pl.company_id=$4 AND pl.is_active
-				  AND pl.currency=$6
-				  AND (pl.customer_id IS NULL OR pl.customer_id=$5)
-				  AND pl.valid_from<=now() AND (pl.valid_to IS NULL OR pl.valid_to>=now())
-				ORDER BY `+orderPriceListOrderBy+` LIMIT 1`,
-				line.ProductID, line.UOMID, auth.TenantID, auth.CompanyID, created.CustomerID, created.Currency)
+			products, err := s.catalogReader.ResolveProductUnits(ctx, tx, auth.TenantID, auth.CompanyID, []uuid.UUID{line.ProductID})
 			if err != nil {
 				return err
 			}
-			if !priceRows.Next() {
-				priceRows.Close()
+			product, ok := products[line.ProductID]
+			if !ok || !product.IsSellable {
 				return ErrEmptyOrInvalidOrder
 			}
-			var taxCode *string
-			if err := priceRows.Scan(&taxCode, &line.UnitPrice, &line.TaxRate); err != nil {
-				priceRows.Close()
-				return err
+			if line.UOMID == uuid.Nil {
+				line.UOMID = product.BaseUOMID
 			}
-			priceRows.Close()
-			if taxCode != nil {
-				line.TaxCode = *taxCode
+			price, err := s.pricingReader.ResolveLinePrice(ctx, tx, auth.TenantID, auth.CompanyID,
+				created.CustomerID, line.ProductID, line.UOMID, created.Currency)
+			if err != nil {
+				return ErrEmptyOrInvalidOrder
+			}
+			line.UnitPrice = price.UnitPrice
+			line.TaxRate = price.TaxRate
+			line.TaxCode = product.TaxCode
+			if line.TaxCode == "" {
+				line.TaxCode = price.TaxCode
 			}
 			if line.LineDiscountPct.GreaterThan(maximumDiscount) {
 				requiresDiscountApproval = true
@@ -160,7 +157,7 @@ func (s *postgresOrderService) CreateOrder(ctx context.Context, order *SalesOrde
 			created.Approvals = append(created.Approvals, OrderApproval{ID: uuid.New(), ApprovalType: "DISCOUNT", Status: "Pending", RequestedBy: auth.UserID})
 		}
 
-		creditApproval, err := evaluateCreditApproval(ctx, tx, created, customerRef)
+		creditApproval, err := evaluateCreditApproval(ctx, tx, created, customerRef, s.creditReader)
 		if err != nil {
 			return err
 		}
@@ -218,48 +215,14 @@ func domainFromOrder(order *SalesOrder) (*SalesOrder, error) {
 	return domain.NewSalesOrder(order.ID, order.TenantID, order.CompanyID, order.CustomerID, order.OrderNumber, order.Currency, order.InvoicingPolicy, order.Lines)
 }
 
-func evaluateCreditApproval(ctx context.Context, tx db.Tx, order *SalesOrder, customerRef string) (bool, error) {
-	limitRows, err := tx.Query(ctx, `
-		SELECT credit_limit,grace_days FROM credit_limits
-		WHERE tenant_id=$1 AND company_id=$2 AND customer_id=$3 AND currency=$4`,
-		order.TenantID, order.CompanyID, order.CustomerID, order.Currency)
+func evaluateCreditApproval(ctx context.Context, tx db.Tx, order *SalesOrder, customerRef string, reader credit.CreditReader) (bool, error) {
+	state, err := reader.GetCustomerCreditState(ctx, tx, order.TenantID, order.CompanyID, order.CustomerID, customerRef, order.Currency)
 	if err != nil {
 		return false, err
 	}
-	if !limitRows.Next() {
-		limitRows.Close()
+	if !state.HasLimit {
 		return true, nil
 	}
-	var limitAmount decimal.Decimal
-	var graceDays int
-	if err := limitRows.Scan(&limitAmount, &graceDays); err != nil {
-		limitRows.Close()
-		return false, err
-	}
-	limitRows.Close()
-
-	var snapshot *credit.ExposureSnapshot
-	snapshotRows, err := tx.Query(ctx, `
-		SELECT open_ar_balance,overdue_amount,oldest_overdue_days,as_of,expires_at,source_sequence
-		FROM credit_exposure_snapshots
-		WHERE tenant_id=$1 AND company_id=$2 AND customer_ref=$3 AND currency=$4`,
-		order.TenantID, order.CompanyID, customerRef, order.Currency)
-	if err != nil {
-		return false, err
-	}
-	if snapshotRows.Next() {
-		snapshot = &credit.ExposureSnapshot{}
-		if err := snapshotRows.Scan(&snapshot.OpenARBalance, &snapshot.OverdueAmount, &snapshot.OldestOverdueDays,
-			&snapshot.AsOf, &snapshot.ExpiresAt, &snapshot.SourceSequence); err != nil {
-			snapshotRows.Close()
-			return false, err
-		}
-	}
-	if err := snapshotRows.Err(); err != nil {
-		snapshotRows.Close()
-		return false, err
-	}
-	snapshotRows.Close()
 	var pending decimal.Decimal
 	pendingRows, err := tx.Query(ctx, `
 		SELECT coalesce(sum(total),0) FROM sales_orders
@@ -278,8 +241,8 @@ func evaluateCreditApproval(ctx context.Context, tx db.Tx, order *SalesOrder, cu
 	}
 	pendingRows.Close()
 	evaluation, err := credit.NewCreditEvaluator().EvaluateOrderCredit(
-		credit.CreditLimit{Amount: limitAmount, Currency: order.Currency, GraceDays: graceDays},
-		snapshot, order.Total, pending, false, time.Now().UTC())
+		credit.CreditLimit{Amount: state.CreditLimit, Currency: order.Currency, GraceDays: state.GraceDays},
+		state.Snapshot, order.Total, pending, false, time.Now().UTC())
 	if err != nil {
 		return false, err
 	}
@@ -388,7 +351,7 @@ func (s *postgresOrderService) ConfirmOrder(ctx context.Context, id uuid.UUID) (
 			}
 		}
 		if s.bus != nil {
-			payload, err := buildOrderWirePayload(ctx, tx, o)
+			payload, err := buildOrderWirePayload(ctx, tx, o, s.customerReader, s.catalogReader)
 			if err != nil {
 				return err
 			}
@@ -406,68 +369,60 @@ func (s *postgresOrderService) ConfirmOrder(ctx context.Context, id uuid.UUID) (
 	return result, nil
 }
 
-func buildOrderWirePayload(ctx context.Context, tx db.Tx, order *SalesOrder) (map[string]any, error) {
-	rows, err := tx.Query(ctx, `
-		SELECT customers.customer_ref,sales_orders.order_number,sales_orders.currency,
-		       sales_order_lines.id,products.item_ref,products.name,sales_order_lines.ordered_quantity,
-		       units_of_measure.code,sales_order_lines.unit_price,sales_order_lines.net_amount,
-		       COALESCE(sales_order_lines.tax_code,''),sales_order_lines.tax_rate,sales_order_lines.line_discount_pct
-		FROM sales_orders
-		JOIN customers ON customers.id=sales_orders.customer_id
-		JOIN sales_order_lines ON sales_order_lines.order_id=sales_orders.id
-		JOIN products ON products.id=sales_order_lines.product_id
-		JOIN units_of_measure ON units_of_measure.id=sales_order_lines.uom_id
-		WHERE sales_orders.id=$1 AND sales_orders.tenant_id=$2 AND sales_orders.company_id=$3
-		ORDER BY sales_order_lines.id`,
-		order.ID, order.TenantID, order.CompanyID)
+func buildOrderWirePayload(ctx context.Context, tx db.Tx, order *SalesOrder, customerReader customers.CustomerReader, catalogReader catalog.CatalogReader) (map[string]any, error) {
+	customerRef, err := customerReader.GetCustomerRef(ctx, tx, order.TenantID, order.CompanyID, order.CustomerID)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	lines := make([]map[string]string, 0)
+	productIDs := make([]uuid.UUID, 0, len(order.Lines))
+	for _, line := range order.Lines {
+		productIDs = append(productIDs, line.ProductID)
+	}
+	products, err := catalogReader.ResolveProductUnits(ctx, tx, order.TenantID, order.CompanyID, productIDs)
+	if err != nil {
+		return nil, err
+	}
+	lines := make([]map[string]string, 0, len(order.Lines))
 	taxes := make([]map[string]string, 0)
 	discounts := make([]map[string]string, 0)
-	var customerRef, orderNumber, currency string
-	for rows.Next() {
-		var lineID uuid.UUID
-		var itemRef, description, unit, taxCode string
-		var quantity, unitPrice, netAmount, taxRate, discountPct decimal.Decimal
-		if err := rows.Scan(&customerRef, &orderNumber, &currency, &lineID, &itemRef, &description, &quantity,
-			&unit, &unitPrice, &netAmount, &taxCode, &taxRate, &discountPct); err != nil {
-			return nil, err
+	for _, line := range order.Lines {
+		product, ok := products[line.ProductID]
+		if !ok || product.ItemRef == "" || product.UOMCode == "" {
+			return nil, fmt.Errorf("order line %s is missing catalog data", line.ID)
 		}
-		base := quantity.Mul(unitPrice).Round(4)
-		discount := base.Mul(discountPct).Div(decimal.NewFromInt(100)).Round(4)
-		tax := base.Sub(discount).Mul(taxRate).Div(decimal.NewFromInt(100)).Round(4)
-		if (!tax.IsZero() || !taxRate.IsZero()) && taxCode == "" {
-			return nil, fmt.Errorf("order line %s is missing tax_code", lineID)
+		taxCode := line.TaxCode
+		if taxCode == "" {
+			taxCode = product.TaxCode
 		}
-		if !base.Sub(discount).Equal(netAmount) {
-			return nil, fmt.Errorf("order line %s has inconsistent net amount", lineID)
+		base := line.OrderedQuantity.Mul(line.UnitPrice).Round(4)
+		discount := base.Mul(line.LineDiscountPct).Div(decimal.NewFromInt(100)).Round(4)
+		tax := base.Sub(discount).Mul(line.TaxRate).Div(decimal.NewFromInt(100)).Round(4)
+		if (!tax.IsZero() || !line.TaxRate.IsZero()) && taxCode == "" {
+			return nil, fmt.Errorf("order line %s is missing tax_code", line.ID)
+		}
+		if !base.Sub(discount).Equal(line.NetAmount) {
+			return nil, fmt.Errorf("order line %s has inconsistent net amount", line.ID)
 		}
 		lines = append(lines, map[string]string{
-			"line_id": lineID.String(), "item_ref": itemRef, "description": description,
-			"quantity": quantity.String(), "unit": unit, "unit_price": unitPrice.String(),
+			"line_id": line.ID.String(), "item_ref": product.ItemRef, "description": product.Name,
+			"quantity": line.OrderedQuantity.String(), "unit": product.UOMCode, "unit_price": line.UnitPrice.String(),
 			"net_amount": base.String(),
 		})
-		if !tax.IsZero() || !taxRate.IsZero() {
+		if !tax.IsZero() || !line.TaxRate.IsZero() {
 			taxes = append(taxes, map[string]string{
-				"tax_code": taxCode, "rate": taxRate.Div(decimal.NewFromInt(100)).String(), "amount": tax.String(),
+				"tax_code": taxCode, "rate": line.TaxRate.Div(decimal.NewFromInt(100)).String(), "amount": tax.String(),
 			})
 		}
 		if !discount.IsZero() {
-			discounts = append(discounts, map[string]string{"line_id": lineID.String(), "amount": discount.String()})
+			discounts = append(discounts, map[string]string{"line_id": line.ID.String(), "amount": discount.String()})
 		}
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	if len(lines) == 0 || customerRef == "" || orderNumber == "" || currency == "" {
+	if len(lines) == 0 || customerRef == "" || order.OrderNumber == "" || order.Currency == "" {
 		return nil, fmt.Errorf("order wire payload requires customer, document, currency, and lines")
 	}
 	return map[string]any{
-		"order_id": order.ID.String(), "document_id": orderNumber, "customer_ref": customerRef,
-		"currency": currency, "lines": lines, "taxes": taxes, "discounts": discounts,
+		"order_id": order.ID.String(), "document_id": order.OrderNumber, "customer_ref": customerRef,
+		"currency": order.Currency, "lines": lines, "taxes": taxes, "discounts": discounts,
 		"subtotal": order.Subtotal.String(), "discount": order.DiscountTotal.String(),
 		"tax": order.TaxTotal.String(), "total": order.Total.String(),
 	}, nil

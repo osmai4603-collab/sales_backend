@@ -1,4 +1,4 @@
-package postgres
+package postgres_test
 
 import (
 	"context"
@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	invoicingmodule "github.com/osmai4603-collab/sales_backend/internal/modules/invoicing"
+	ordersmodule "github.com/osmai4603-collab/sales_backend/internal/modules/orders"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/security"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/db"
 	"github.com/shopspring/decimal"
@@ -37,7 +38,7 @@ func TestCustomerPriceListPrecedesGeneralList(t *testing.T) {
 		SELECT pl.customer_id
 		FROM (VALUES ($1::uuid,100,now()),(NULL::uuid,1,now())) AS pl(customer_id,priority,valid_from)
 		WHERE $2::int=100 AND $3::int=1 AND $4::text='test'
-		ORDER BY `+orderPriceListOrderBy+`
+		ORDER BY (pl.customer_id=$5) DESC NULLS LAST,pl.priority,pl.valid_from DESC
 		LIMIT 1`,
 		customerID, 100, 1, "test", customerID).Scan(&selectedCustomer)
 	if err != nil {
@@ -81,6 +82,7 @@ func TestPostgresOrderResolvesCustomerPriceListBeforeGlobal(t *testing.T) {
 		args  []any
 	}{
 		{`INSERT INTO customers(id,tenant_id,company_id,customer_code,customer_ref,name,default_currency) VALUES ($1,$2,$3,$4,$5,'Pricing order test','USD')`, []any{customerID, tenantID, companyID, uuid.NewString(), customerRef}},
+		{`INSERT INTO customer_addresses(customer_id,address_type,line1,is_billing_default) VALUES ($1,'Billing','1 Test Street',true)`, []any{customerID}},
 		{`INSERT INTO units_of_measure(id,tenant_id,company_id,code,name,conversion_factor) VALUES ($1,$2,$3,$4,'Each',1)`, []any{uomID, tenantID, companyID, uuid.NewString()}},
 		{`INSERT INTO products(id,tenant_id,company_id,sku,item_ref,name,item_type,base_uom_id) VALUES ($1,$2,$3,$4,$5,'Pricing order test','GOODS',$6)`, []any{productID, tenantID, companyID, uuid.NewString(), uuid.NewString(), uomID}},
 		{`INSERT INTO price_lists(id,tenant_id,company_id,code,name,currency,priority,customer_id,valid_from) VALUES ($1,$2,$3,$4,'Global','USD',1,NULL,now()-interval '1 day')`, []any{globalListID, tenantID, companyID, uuid.NewString()}},
@@ -94,13 +96,13 @@ func TestPostgresOrderResolvesCustomerPriceListBeforeGlobal(t *testing.T) {
 			t.Fatalf("seed pricing order test: %v", err)
 		}
 	}
-	service := NewService(unitOfWork, nil, nil)
+	service := ordersmodule.NewPostgresOrderService(unitOfWork, nil, nil)
 	authContext := security.WithContext(ctx, security.AuthContext{
 		UserID: uuid.New(), TenantID: tenantID, CompanyID: companyID, CorrelationID: uuid.NewString(),
 	})
-	order, err := service.CreateOrder(authContext, &SalesOrder{
+	order, err := service.CreateOrder(authContext, &ordersmodule.SalesOrder{
 		ID: orderID, CustomerID: customerID, OrderNumber: uuid.NewString(), Currency: "USD", InvoicingPolicy: "ORDERED",
-		Lines: []OrderLine{{ProductID: productID, UOMID: uomID, OrderedQuantity: decimal.NewFromInt(1)}},
+		Lines: []ordersmodule.OrderLine{{ProductID: productID, UOMID: uomID, OrderedQuantity: decimal.NewFromInt(1)}},
 	})
 	if err != nil {
 		t.Fatalf("create order: %v", err)
@@ -145,6 +147,7 @@ func TestPostgresConfirmedOrderKeepsPricingSnapshot(t *testing.T) {
 		args  []any
 	}{
 		{`INSERT INTO customers(id,tenant_id,company_id,customer_code,customer_ref,name,default_currency) VALUES ($1,$2,$3,$4,$5,'Pricing snapshot test','USD')`, []any{customerID, tenantID, companyID, uuid.NewString(), customerRef}},
+		{`INSERT INTO customer_addresses(customer_id,address_type,line1,is_billing_default) VALUES ($1,'Billing','1 Test Street',true)`, []any{customerID}},
 		{`INSERT INTO units_of_measure(id,tenant_id,company_id,code,name,conversion_factor) VALUES ($1,$2,$3,$4,'Each',1)`, []any{uomID, tenantID, companyID, uuid.NewString()}},
 		{`INSERT INTO products(id,tenant_id,company_id,sku,item_ref,name,item_type,base_uom_id,tax_code) VALUES ($1,$2,$3,$4,$5,'Pricing snapshot test','GOODS',$6,'VAT10')`, []any{productID, tenantID, companyID, uuid.NewString(), uuid.NewString(), uomID}},
 		{`INSERT INTO price_lists(id,tenant_id,company_id,code,name,currency,priority,customer_id,valid_from) VALUES ($1,$2,$3,$4,'Snapshot','USD',100,$5,now()-interval '1 day')`, []any{priceListID, tenantID, companyID, uuid.NewString(), customerID}},
@@ -157,13 +160,13 @@ func TestPostgresConfirmedOrderKeepsPricingSnapshot(t *testing.T) {
 		}
 	}
 
-	orderService := NewService(unitOfWork, nil, nil)
+	orderService := ordersmodule.NewPostgresOrderService(unitOfWork, nil, nil)
 	authContext := security.WithContext(ctx, security.AuthContext{
 		UserID: uuid.New(), TenantID: tenantID, CompanyID: companyID, Roles: []string{"Sales Representative"}, CorrelationID: uuid.NewString(),
 	})
-	order, err := orderService.CreateOrder(authContext, &SalesOrder{
+	order, err := orderService.CreateOrder(authContext, &ordersmodule.SalesOrder{
 		ID: orderID, CustomerID: customerID, OrderNumber: uuid.NewString(), Currency: "USD", InvoicingPolicy: "ORDERED",
-		Lines: []OrderLine{{ID: lineID, ProductID: productID, UOMID: uomID, OrderedQuantity: decimal.NewFromInt(2), LineDiscountPct: decimal.Zero}},
+		Lines: []ordersmodule.OrderLine{{ID: lineID, ProductID: productID, UOMID: uomID, OrderedQuantity: decimal.NewFromInt(2), LineDiscountPct: decimal.Zero}},
 	})
 	if err != nil {
 		t.Fatalf("create pricing snapshot order: %v", err)

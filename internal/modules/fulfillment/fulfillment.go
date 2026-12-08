@@ -8,6 +8,7 @@ import (
 	"github.com/osmai4603-collab/sales_backend/internal/modules/audit"
 	postgresadapter "github.com/osmai4603-collab/sales_backend/internal/modules/fulfillment/internal/adapters/postgres"
 	fulfillmentapplication "github.com/osmai4603-collab/sales_backend/internal/modules/fulfillment/internal/application"
+	fulfillmentcontracts "github.com/osmai4603-collab/sales_backend/internal/modules/fulfillment/internal/contracts"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/fulfillment/internal/domain"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/db"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/eventbus"
@@ -30,6 +31,13 @@ type FulfillmentService interface {
 	GetDeliveredSummary(ctx context.Context, orderID uuid.UUID) (map[uuid.UUID]decimal.Decimal, error)
 }
 
+type DeliverySnapshot = fulfillmentcontracts.DeliverySnapshot
+type DeliveryReader = fulfillmentcontracts.DeliveryReader
+
+func NewPostgresDeliveryReader(_ db.UnitOfWork) DeliveryReader {
+	return postgresadapter.NewDeliveryReader()
+}
+
 type fulfillmentService struct {
 	mu        sync.Mutex
 	store     map[uuid.UUID]*Delivery
@@ -43,8 +51,8 @@ func NewFulfillmentService() FulfillmentService {
 func NewFulfillmentServiceWithRepository(repo fulfillmentapplication.DeliveryRepository) FulfillmentService {
 	return &fulfillmentService{store: make(map[uuid.UUID]*Delivery), delivered: make(map[uuid.UUID]map[uuid.UUID]decimal.Decimal), repo: repo}
 }
-func NewPostgresFulfillmentService(uow db.UnitOfWork, bus eventbus.EventBus, recorder audit.AuditRecorder) FulfillmentService {
-	return postgresadapter.NewService(uow, bus, recorder)
+func NewPostgresFulfillmentService(uow db.UnitOfWork, bus eventbus.EventBus, recorder audit.AuditRecorder, readers ...any) FulfillmentService {
+	return postgresadapter.NewService(uow, bus, recorder, readers...)
 }
 func (s *fulfillmentService) RecordDelivery(_ context.Context, cmd RecordDeliveryCommand) (*Delivery, error) {
 	s.mu.Lock()

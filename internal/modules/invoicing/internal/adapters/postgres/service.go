@@ -7,7 +7,9 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/audit"
+	"github.com/osmai4603-collab/sales_backend/internal/modules/customers"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/invoicing/internal/domain"
+	"github.com/osmai4603-collab/sales_backend/internal/modules/orders"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/security"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/db"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/eventbus"
@@ -30,9 +32,11 @@ var (
 )
 
 type postgresInvoicingService struct {
-	uow   db.UnitOfWork
-	bus   eventbus.EventBus
-	audit audit.AuditRecorder
+	uow            db.UnitOfWork
+	bus            eventbus.EventBus
+	audit          audit.AuditRecorder
+	orderReader    orders.OrderReader
+	customerReader customers.CustomerReader
 }
 
 type orderLineSnapshot struct {
@@ -40,8 +44,21 @@ type orderLineSnapshot struct {
 	ordered, delivered, invoiced, price, discountPct, taxRate decimal.Decimal
 }
 
-func NewService(uow db.UnitOfWork, bus eventbus.EventBus, recorder audit.AuditRecorder) *postgresInvoicingService {
-	return &postgresInvoicingService{uow: uow, bus: bus, audit: recorder}
+func NewService(uow db.UnitOfWork, bus eventbus.EventBus, recorder audit.AuditRecorder, readers ...any) *postgresInvoicingService {
+	service := &postgresInvoicingService{
+		uow: uow, bus: bus, audit: recorder,
+		customerReader: customers.NewPostgresCustomerReader(),
+	}
+	service.orderReader = orders.NewPostgresOrderReader(service.customerReader)
+	for _, reader := range readers {
+		switch typed := reader.(type) {
+		case orders.OrderReader:
+			service.orderReader = typed
+		case customers.CustomerReader:
+			service.customerReader = typed
+		}
+	}
+	return service
 }
 
 func cloneInvoice(i *SalesInvoice) *SalesInvoice {
@@ -50,78 +67,58 @@ func cloneInvoice(i *SalesInvoice) *SalesInvoice {
 	return &copy
 }
 
-func buildInvoiceCommercialPayload(ctx context.Context, tx db.Tx, invoice *SalesInvoice) (map[string]any, error) {
-	rows, err := tx.Query(ctx, `
-		SELECT c.customer_ref,sil.id,sil.order_line_id,p.item_ref,p.name,uom.code,sil.quantity,
-		       sil.unit_price,sil.net_amount,COALESCE(NULLIF(sol.tax_code,''),p.tax_code,''),
-		       COALESCE(sol.tax_rate,0),sil.tax,sil.discount
-		FROM sales_invoice_lines sil
-		JOIN sales_invoices si ON si.id=sil.invoice_id
-		JOIN customers c ON c.id=si.customer_id
-		LEFT JOIN products p ON p.id=sil.product_id
-		LEFT JOIN sales_order_lines sol ON sol.id=sil.order_line_id
-		LEFT JOIN units_of_measure uom ON uom.id=sol.uom_id
-		WHERE sil.invoice_id=$1 AND si.tenant_id=$2 AND si.company_id=$3
-		ORDER BY sil.id`,
-		invoice.ID, invoice.TenantID, invoice.CompanyID)
+func buildInvoiceCommercialPayload(ctx context.Context, tx db.Tx, invoice *SalesInvoice, orderReader orders.OrderReader) (map[string]any, error) {
+	if orderReader == nil {
+		return nil, fmt.Errorf("order reader is required")
+	}
+	order, err := orderReader.GetOrderSnapshotTx(ctx, tx, invoice.TenantID, invoice.CompanyID, invoice.OrderID)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-
+	orderLines := make(map[uuid.UUID]orders.OrderLine, len(order.Lines))
+	for _, line := range order.Lines {
+		orderLines[line.ID] = line
+	}
 	lines := make([]map[string]string, 0, len(invoice.Lines))
 	taxes := make([]map[string]string, 0)
 	discounts := make([]map[string]string, 0)
-	orderLineUpdates := make([]map[string]any, 0, len(invoice.Lines))
-	var customerRef string
-	for rows.Next() {
-		var lineID uuid.UUID
-		var orderLineID uuid.UUID
-		var itemRef, description, unit, taxCode string
-		var quantity, unitPrice, netAmount, taxRate, taxAmount, discount decimal.Decimal
-		if err := rows.Scan(&customerRef, &lineID, &orderLineID, &itemRef, &description, &unit, &quantity,
-			&unitPrice, &netAmount, &taxCode, &taxRate, &taxAmount, &discount); err != nil {
-			return nil, err
+	orderLineUpdates := make([]map[string]string, 0, len(invoice.Lines))
+	for _, invoiceLine := range invoice.Lines {
+		orderLine, ok := orderLines[invoiceLine.OrderLineID]
+		if !ok || orderLine.ItemRef == "" || orderLine.UOMCode == "" {
+			return nil, fmt.Errorf("invoice line %s is missing order or catalog data", invoiceLine.ID)
 		}
-		if itemRef == "" {
-			return nil, fmt.Errorf("invoice line %s is missing product item_ref", lineID)
+		base := invoiceLine.Quantity.Mul(invoiceLine.UnitPrice).Round(4)
+		if !base.Sub(invoiceLine.Discount).Equal(invoiceLine.NetAmount) {
+			return nil, fmt.Errorf("invoice line %s has inconsistent net amount", invoiceLine.ID)
 		}
-		if unit == "" {
-			return nil, fmt.Errorf("invoice line %s is missing unit code", lineID)
-		}
-		base := quantity.Mul(unitPrice).Round(4)
-		if !base.Sub(discount).Equal(netAmount) {
-			return nil, fmt.Errorf("invoice line %s has inconsistent net amount", lineID)
-		}
-		if (!taxAmount.IsZero() || !taxRate.IsZero()) && taxCode == "" {
-			return nil, fmt.Errorf("invoice line %s is missing tax_code", lineID)
+		taxCode := orderLine.TaxCode
+		if (!invoiceLine.Tax.IsZero() || !orderLine.TaxRate.IsZero()) && taxCode == "" {
+			return nil, fmt.Errorf("invoice line %s is missing tax_code", invoiceLine.ID)
 		}
 		lines = append(lines, map[string]string{
-			"line_id": lineID.String(), "item_ref": itemRef, "description": description,
-			"quantity": quantity.String(), "unit": unit, "unit_price": unitPrice.String(),
-			"net_amount": netAmount.String(),
+			"line_id": invoiceLine.ID.String(), "item_ref": orderLine.ItemRef, "description": orderLine.ProductName,
+			"quantity": invoiceLine.Quantity.String(), "unit": orderLine.UOMCode, "unit_price": invoiceLine.UnitPrice.String(),
+			"net_amount": invoiceLine.NetAmount.String(),
 		})
-		if !taxAmount.IsZero() || !taxRate.IsZero() {
-			taxes = append(taxes, map[string]string{"tax_code": taxCode, "rate": taxRate.Div(decimal.NewFromInt(100)).String(), "amount": taxAmount.String()})
+		if !invoiceLine.Tax.IsZero() || !orderLine.TaxRate.IsZero() {
+			taxes = append(taxes, map[string]string{"tax_code": taxCode, "rate": orderLine.TaxRate.Div(decimal.NewFromInt(100)).String(), "amount": invoiceLine.Tax.String()})
 		}
-		if !discount.IsZero() {
-			discounts = append(discounts, map[string]string{"line_id": lineID.String(), "amount": discount.String()})
+		if !invoiceLine.Discount.IsZero() {
+			discounts = append(discounts, map[string]string{"line_id": invoiceLine.ID.String(), "amount": invoiceLine.Discount.String()})
 		}
-		orderLineUpdates = append(orderLineUpdates, map[string]any{
-			"order_line_id": orderLineID.String(),
-			"quantity":      quantity.String(),
+		orderLineUpdates = append(orderLineUpdates, map[string]string{
+			"order_line_id": invoiceLine.OrderLineID.String(),
+			"quantity":      invoiceLine.Quantity.String(),
 		})
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	if len(lines) == 0 || customerRef == "" {
+	if len(lines) == 0 || order.CustomerRef == "" {
 		return nil, fmt.Errorf("invoice commercial payload requires customer and lines")
 	}
 	return map[string]any{
 		"invoice_id": invoice.ID.String(), "invoice_number": invoice.InvoiceNumber,
-		"order_id": invoice.OrderID.String(), "customer_id": invoice.CustomerID.String(),
-		"document_id": invoice.InvoiceNumber, "customer_ref": customerRef, "currency": invoice.Currency,
+		"order_id": invoice.OrderID, "customer_id": invoice.CustomerID.String(),
+		"document_id": invoice.InvoiceNumber, "customer_ref": order.CustomerRef, "currency": invoice.Currency,
 		"lines": lines, "taxes": taxes, "discounts": discounts,
 		"subtotal": invoice.Subtotal.String(), "discount": invoice.DiscountTotal.String(),
 		"tax": invoice.TaxTotal.String(), "total": invoice.Total.String(),
@@ -181,60 +178,27 @@ func (s *postgresInvoicingService) CreateInvoice(ctx context.Context, invoice *S
 				previous[id] = qty
 			}
 		}
-		{
-			orderRows, err := tx.Query(ctx, `
-				SELECT customer_id,order_status,invoicing_policy,currency
-				FROM sales_orders WHERE id=$1 AND tenant_id=$2 AND company_id=$3 FOR UPDATE`,
-				invoice.OrderID, auth.TenantID, auth.CompanyID)
-			if err != nil {
-				return err
+		order, err := s.orderReader.GetOrderSnapshotTx(ctx, tx, auth.TenantID, auth.CompanyID, invoice.OrderID)
+		if err != nil {
+			return err
+		}
+		if order.OrderStatus != "Confirmed" || (invoice.CustomerID != uuid.Nil && invoice.CustomerID != order.CustomerID) ||
+			(invoice.Currency != "" && !strings.EqualFold(strings.TrimSpace(invoice.Currency), strings.TrimSpace(order.Currency))) {
+			return ErrExceedsOrderedQuantity
+		}
+		invoice.CustomerID = order.CustomerID
+		invoice.Currency = strings.TrimSpace(order.Currency)
+		policy = string(order.InvoicingPolicy)
+		for _, line := range order.Lines {
+			snapshot := orderLineSnapshot{
+				product: line.ProductID, ordered: line.OrderedQuantity, delivered: line.DeliveredQuantity,
+				invoiced: line.InvoicedQuantity, price: line.UnitPrice,
+				discountPct: line.LineDiscountPct, taxRate: line.TaxRate,
 			}
-			if !orderRows.Next() {
-				orderRows.Close()
-				return ErrExceedsOrderedQuantity
-			}
-			var orderCustomer uuid.UUID
-			var orderStatus, dbPolicy, currency string
-			if err := orderRows.Scan(&orderCustomer, &orderStatus, &dbPolicy, &currency); err != nil {
-				orderRows.Close()
-				return err
-			}
-			orderRows.Close()
-			if orderStatus != "Confirmed" || (invoice.CustomerID != uuid.Nil && invoice.CustomerID != orderCustomer) ||
-				(invoice.Currency != "" && !strings.EqualFold(strings.TrimSpace(invoice.Currency), strings.TrimSpace(currency))) {
-				return ErrExceedsOrderedQuantity
-			}
-			invoice.CustomerID = orderCustomer
-			invoice.Currency = strings.TrimSpace(currency)
-			policy = dbPolicy
-			rows, err := tx.Query(ctx, `
-				SELECT sol.id,sol.product_id,sol.ordered_quantity,sol.delivered_quantity,sol.invoiced_quantity,
-				       sol.unit_price,sol.line_discount_pct,sol.tax_rate
-				FROM sales_order_lines sol
-				JOIN sales_orders so ON so.id=sol.order_id
-				WHERE sol.order_id=$1 AND so.tenant_id=$2 AND so.company_id=$3 FOR UPDATE OF sol`,
-				invoice.OrderID, auth.TenantID, auth.CompanyID)
-			if err != nil {
-				return err
-			}
-			defer rows.Close()
-			for rows.Next() {
-				var id uuid.UUID
-				var snapshot orderLineSnapshot
-				if err := rows.Scan(&id, &snapshot.product, &snapshot.ordered, &snapshot.delivered, &snapshot.invoiced,
-					&snapshot.price, &snapshot.discountPct, &snapshot.taxRate); err != nil {
-					return err
-				}
-				snapshots[id] = snapshot
-				orderedQty[id] = snapshot.ordered
-				deliveredQty[id] = snapshot.delivered
-				previous[id] = snapshot.invoiced
-			}
-			if err := rows.Err(); err != nil {
-				rows.Close()
-				return err
-			}
-			rows.Close()
+			snapshots[line.ID] = snapshot
+			orderedQty[line.ID] = snapshot.ordered
+			deliveredQty[line.ID] = snapshot.delivered
+			previous[line.ID] = snapshot.invoiced
 		}
 		if err := domain.CheckEligibility(policy, orderedQty, deliveredQty, previous, invoice.Lines); err != nil {
 			return err
@@ -338,7 +302,9 @@ func (s *postgresInvoicingService) ApproveAndPostInvoice(ctx context.Context, id
 			       posted_by=$1,posted_at=now(),updated_at=now() WHERE id=$2`, auth.UserID, id); err != nil {
 			return err
 		}
-		lineRows, err := tx.Query(ctx, `SELECT order_line_id,quantity FROM sales_invoice_lines WHERE invoice_id=$1`, id)
+		lineRows, err := tx.Query(ctx, `
+			SELECT id,order_line_id,product_id,quantity,unit_price,discount,tax,net_amount
+			FROM sales_invoice_lines WHERE invoice_id=$1`, id)
 		if err != nil {
 			return err
 		}
@@ -349,15 +315,16 @@ func (s *postgresInvoicingService) ApproveAndPostInvoice(ctx context.Context, id
 		}
 		invoicedLines := make([]invoicedOrderLine, 0)
 		for lineRows.Next() {
-			var lineID uuid.UUID
-			var qty decimal.Decimal
-			if err := lineRows.Scan(&lineID, &qty); err != nil {
+			line := InvoiceLine{}
+			if err := lineRows.Scan(&line.ID, &line.OrderLineID, &line.ProductID, &line.Quantity,
+				&line.UnitPrice, &line.Discount, &line.Tax, &line.NetAmount); err != nil {
 				lineRows.Close()
 				return err
 			}
-			if lineID != uuid.Nil {
-				invoicedLines = append(invoicedLines, invoicedOrderLine{id: lineID, qty: qty})
+			if line.OrderLineID != uuid.Nil {
+				invoicedLines = append(invoicedLines, invoicedOrderLine{id: line.OrderLineID, qty: line.Quantity})
 			}
+			i.Lines = append(i.Lines, line)
 		}
 		if err := lineRows.Err(); err != nil {
 			lineRows.Close()
@@ -373,7 +340,7 @@ func (s *postgresInvoicingService) ApproveAndPostInvoice(ctx context.Context, id
 			}
 		}
 		if s.bus != nil {
-			payload, err := buildInvoiceCommercialPayload(ctx, tx, i)
+			payload, err := buildInvoiceCommercialPayload(ctx, tx, i, s.orderReader)
 			if err != nil {
 				return err
 			}
@@ -410,12 +377,10 @@ func (s *postgresInvoicingService) IssueCreditNote(ctx context.Context, note *Cr
 	var result *CreditNote
 	err := s.uow.WithinTx(ctx, func(tx db.Tx) error {
 		rows, err := tx.Query(ctx, `
-			SELECT sales_invoices.customer_id,sales_invoices.company_id,sales_invoices.currency,
-			       sales_invoices.total,sales_invoices.commercial_status,customers.customer_ref
+			SELECT customer_id,company_id,currency,total,commercial_status
 			FROM sales_invoices
-			JOIN customers ON customers.id=sales_invoices.customer_id
-			WHERE sales_invoices.id=$1 AND sales_invoices.tenant_id=$2 AND sales_invoices.company_id=$3
-			FOR UPDATE OF sales_invoices`, note.OriginalInvoiceID, auth.TenantID, auth.CompanyID)
+			WHERE id=$1 AND tenant_id=$2 AND company_id=$3
+			FOR UPDATE`, note.OriginalInvoiceID, auth.TenantID, auth.CompanyID)
 		if err != nil {
 			return err
 		}
@@ -424,9 +389,9 @@ func (s *postgresInvoicingService) IssueCreditNote(ctx context.Context, note *Cr
 			return ErrMissingOriginalInvoice
 		}
 		var customer, company uuid.UUID
-		var currency, commercialStatus, customerRef string
+		var currency, commercialStatus string
 		var invoiceTotal decimal.Decimal
-		if err := rows.Scan(&customer, &company, &currency, &invoiceTotal, &commercialStatus, &customerRef); err != nil {
+		if err := rows.Scan(&customer, &company, &currency, &invoiceTotal, &commercialStatus); err != nil {
 			return err
 		}
 		if err := rows.Err(); err != nil {
@@ -437,7 +402,11 @@ func (s *postgresInvoicingService) IssueCreditNote(ctx context.Context, note *Cr
 		if customer != note.CustomerID || company != auth.CompanyID || note.Currency != currency || commercialStatus != "COMMERCIAL_POSTED" || note.Total.LessThanOrEqual(decimal.Zero) {
 			return ErrMissingOriginalInvoice
 		}
-		adjustment, err := prepareInvoiceAdjustment(ctx, tx, note.OriginalInvoiceID, auth.TenantID, auth.CompanyID, note.Lines, true)
+		customerRef, err := s.customerReader.GetCustomerRef(ctx, tx, auth.TenantID, auth.CompanyID, customer)
+		if err != nil {
+			return err
+		}
+		adjustment, err := prepareInvoiceAdjustment(ctx, tx, s.orderReader, note.OriginalInvoiceID, auth.TenantID, auth.CompanyID, note.Lines, true)
 		if err != nil {
 			return err
 		}
@@ -509,12 +478,10 @@ func (s *postgresInvoicingService) IssueDebitNote(ctx context.Context, note *Deb
 	}
 	err := s.uow.WithinTx(ctx, func(tx db.Tx) error {
 		rows, err := tx.Query(ctx, `
-			SELECT sales_invoices.customer_id,sales_invoices.currency,
-			       sales_invoices.commercial_status,customers.customer_ref
+			SELECT customer_id,currency,commercial_status
 			FROM sales_invoices
-			JOIN customers ON customers.id=sales_invoices.customer_id
-			WHERE sales_invoices.id=$1 AND sales_invoices.tenant_id=$2 AND sales_invoices.company_id=$3
-			FOR UPDATE OF sales_invoices`,
+			WHERE id=$1 AND tenant_id=$2 AND company_id=$3
+			FOR UPDATE`,
 			note.OriginalInvoiceID, auth.TenantID, auth.CompanyID)
 		if err != nil {
 			return err
@@ -524,8 +491,8 @@ func (s *postgresInvoicingService) IssueDebitNote(ctx context.Context, note *Deb
 			return ErrMissingOriginalInvoice
 		}
 		var customer uuid.UUID
-		var currency, status, customerRef string
-		if err := rows.Scan(&customer, &currency, &status, &customerRef); err != nil {
+		var currency, status string
+		if err := rows.Scan(&customer, &currency, &status); err != nil {
 			return err
 		}
 		if err := rows.Err(); err != nil {
@@ -536,7 +503,11 @@ func (s *postgresInvoicingService) IssueDebitNote(ctx context.Context, note *Deb
 		if customer != note.CustomerID || currency != note.Currency || status != "COMMERCIAL_POSTED" {
 			return ErrMissingOriginalInvoice
 		}
-		adjustment, err := prepareInvoiceAdjustment(ctx, tx, note.OriginalInvoiceID, auth.TenantID, auth.CompanyID, note.Lines, false)
+		customerRef, err := s.customerReader.GetCustomerRef(ctx, tx, auth.TenantID, auth.CompanyID, customer)
+		if err != nil {
+			return err
+		}
+		adjustment, err := prepareInvoiceAdjustment(ctx, tx, s.orderReader, note.OriginalInvoiceID, auth.TenantID, auth.CompanyID, note.Lines, false)
 		if err != nil {
 			return err
 		}
@@ -626,6 +597,7 @@ type preparedInvoiceAdjustment struct {
 func prepareInvoiceAdjustment(
 	ctx context.Context,
 	tx db.Tx,
+	orderReader orders.OrderReader,
 	invoiceID, tenantID, companyID uuid.UUID,
 	requested []domain.InvoiceAdjustmentLine,
 	credit bool,
@@ -646,20 +618,34 @@ func prepareInvoiceAdjustment(
 		taxes:     make([]map[string]string, 0, len(lineIDs)),
 		discounts: make([]map[string]string, 0, len(lineIDs)),
 	}
+	headerRows, err := tx.Query(ctx, `SELECT order_id FROM sales_invoices WHERE id=$1 AND tenant_id=$2 AND company_id=$3`,
+		invoiceID, tenantID, companyID)
+	if err != nil {
+		return preparedInvoiceAdjustment{}, err
+	}
+	if !headerRows.Next() {
+		headerRows.Close()
+		return preparedInvoiceAdjustment{}, fmt.Errorf("invoice %s not found", invoiceID)
+	}
+	var orderID uuid.UUID
+	if err := headerRows.Scan(&orderID); err != nil {
+		headerRows.Close()
+		return preparedInvoiceAdjustment{}, err
+	}
+	headerRows.Close()
+	order, err := orderReader.GetOrderSnapshotTx(ctx, tx, tenantID, companyID, orderID)
+	if err != nil {
+		return preparedInvoiceAdjustment{}, err
+	}
+	orderLines := make(map[uuid.UUID]orders.OrderLine, len(order.Lines))
+	for _, line := range order.Lines {
+		orderLines[line.ID] = line
+	}
 	for _, invoiceLineID := range lineIDs {
 		rows, err := tx.Query(ctx, `
-			SELECT products.item_ref,products.name,COALESCE(units_of_measure.code,''),
-			       sales_invoice_lines.quantity,sales_invoice_lines.unit_price,
-			       sales_invoice_lines.discount,sales_invoice_lines.tax,
-			       COALESCE(NULLIF(sales_order_lines.tax_code,''),products.tax_code,''),COALESCE(sales_order_lines.tax_rate,0)
-			FROM sales_invoice_lines
-			JOIN sales_invoices ON sales_invoices.id=sales_invoice_lines.invoice_id
-			LEFT JOIN products ON products.id=sales_invoice_lines.product_id
-			LEFT JOIN sales_order_lines ON sales_order_lines.id=sales_invoice_lines.order_line_id
-			LEFT JOIN units_of_measure ON units_of_measure.id=sales_order_lines.uom_id
-			WHERE sales_invoice_lines.id=$1 AND sales_invoices.id=$2
-			  AND sales_invoices.tenant_id=$3 AND sales_invoices.company_id=$4`,
-			invoiceLineID, invoiceID, tenantID, companyID)
+			SELECT order_line_id,quantity,unit_price,discount,tax
+			FROM sales_invoice_lines WHERE id=$1 AND invoice_id=$2`,
+			invoiceLineID, invoiceID)
 		if err != nil {
 			return preparedInvoiceAdjustment{}, err
 		}
@@ -667,9 +653,9 @@ func prepareInvoiceAdjustment(
 			rows.Close()
 			return preparedInvoiceAdjustment{}, fmt.Errorf("invoice line %s is not part of invoice %s", invoiceLineID, invoiceID)
 		}
-		var itemRef, description, unit, taxCode string
-		var sourceQuantity, unitPrice, sourceDiscount, sourceTax, taxRate decimal.Decimal
-		err = rows.Scan(&itemRef, &description, &unit, &sourceQuantity, &unitPrice, &sourceDiscount, &sourceTax, &taxCode, &taxRate)
+		var orderLineID uuid.UUID
+		var sourceQuantity, unitPrice, sourceDiscount, sourceTax decimal.Decimal
+		err = rows.Scan(&orderLineID, &sourceQuantity, &unitPrice, &sourceDiscount, &sourceTax)
 		if err == nil {
 			err = rows.Err()
 		}
@@ -677,9 +663,11 @@ func prepareInvoiceAdjustment(
 		if err != nil {
 			return preparedInvoiceAdjustment{}, err
 		}
-		if itemRef == "" || unit == "" || sourceQuantity.LessThanOrEqual(decimal.Zero) {
+		orderLine, exists := orderLines[orderLineID]
+		if !exists || orderLine.ItemRef == "" || orderLine.UOMCode == "" || sourceQuantity.LessThanOrEqual(decimal.Zero) {
 			return preparedInvoiceAdjustment{}, fmt.Errorf("invoice line %s lacks item, unit, or quantity data", invoiceLineID)
 		}
+		itemRef, description, unit, taxCode, taxRate := orderLine.ItemRef, orderLine.ProductName, orderLine.UOMCode, orderLine.TaxCode, orderLine.TaxRate
 		quantity := quantities[invoiceLineID]
 		if credit {
 			creditedRows, err := tx.Query(ctx, `

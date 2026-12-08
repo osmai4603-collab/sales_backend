@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 	creditpostgres "github.com/osmai4603-collab/sales_backend/internal/modules/credit/internal/adapters/postgres"
 	creditapplication "github.com/osmai4603-collab/sales_backend/internal/modules/credit/internal/application"
+	creditcontracts "github.com/osmai4603-collab/sales_backend/internal/modules/credit/internal/contracts"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/credit/internal/domain"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/db"
 	"github.com/shopspring/decimal"
@@ -52,6 +53,11 @@ func AcceptSnapshot(current *ExposureSnapshot, next ExposureSnapshot, staleThres
 type CreditEvaluator interface {
 	EvaluateOrderCredit(limit CreditLimit, snapshot *ExposureSnapshot, newOrderTotal decimal.Decimal, pendingExposure decimal.Decimal, isPrepaid bool, now time.Time) (CreditEvaluation, error)
 }
+
+type CustomerCreditState = creditcontracts.CustomerCreditState
+type CreditReader = creditcontracts.CreditReader
+
+func NewPostgresCreditReader() CreditReader { return creditpostgres.NewCreditReader() }
 
 type evaluator struct{ policy domain.CreditPolicy }
 

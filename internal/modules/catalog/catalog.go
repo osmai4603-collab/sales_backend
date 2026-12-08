@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	catalogpostgres "github.com/osmai4603-collab/sales_backend/internal/modules/catalog/internal/adapters/postgres"
+	catalogcontracts "github.com/osmai4603-collab/sales_backend/internal/modules/catalog/internal/contracts"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/security"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/db"
 )
@@ -68,6 +70,11 @@ type CatalogService interface {
 	GetProduct(ctx context.Context, id uuid.UUID) (SellableItem, error)
 	ValidateItemUnit(ctx context.Context, itemID uuid.UUID, uomID uuid.UUID) error
 }
+
+type ProductSnapshot = catalogcontracts.ProductSnapshot
+type CatalogReader = catalogcontracts.CatalogReader
+
+func NewPostgresCatalogReader() CatalogReader { return catalogpostgres.NewCatalogReader() }
 
 type catalogService struct {
 	mu    sync.RWMutex

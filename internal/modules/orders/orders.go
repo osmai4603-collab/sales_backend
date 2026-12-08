@@ -64,6 +64,15 @@ type OrderService interface {
 	UpdatePaymentStatus(ctx context.Context, id uuid.UUID, status PaymentStatus) (*SalesOrder, error)
 }
 
+type OrderReader interface {
+	GetOrderSnapshotTx(ctx context.Context, tx db.Tx, tenantID, companyID, orderID uuid.UUID) (*SalesOrder, error)
+	AddDeliveredQuantitiesTx(ctx context.Context, tx db.Tx, tenantID, companyID, orderID uuid.UUID, quantities map[uuid.UUID]decimal.Decimal) error
+}
+
+func NewPostgresOrderReader(readers ...any) OrderReader {
+	return postgresadapter.NewOrderReader(readers...)
+}
+
 type orderService struct {
 	mu    sync.RWMutex
 	store map[uuid.UUID]*SalesOrder
@@ -75,8 +84,8 @@ func NewOrderServiceWithRepository(repo orderapplication.OrderRepository) OrderS
 	return &orderService{store: make(map[uuid.UUID]*SalesOrder), repo: repo}
 }
 
-func NewPostgresOrderService(uow db.UnitOfWork, bus eventbus.EventBus, recorder audit.AuditRecorder) OrderService {
-	return postgresadapter.NewService(uow, bus, recorder)
+func NewPostgresOrderService(uow db.UnitOfWork, bus eventbus.EventBus, recorder audit.AuditRecorder, readers ...any) OrderService {
+	return postgresadapter.NewService(uow, bus, recorder, readers...)
 }
 
 func (s *orderService) CreateOrder(_ context.Context, order *SalesOrder) (*SalesOrder, error) {

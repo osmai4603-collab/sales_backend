@@ -61,8 +61,8 @@ func NewPaymentServiceWithRepository(repo paymentapplication.PaymentRepository) 
 	}
 }
 
-func NewPostgresPaymentService(uow db.UnitOfWork, bus eventbus.EventBus, recorder audit.AuditRecorder) PaymentService {
-	return postgresadapter.NewService(uow, bus, recorder)
+func NewPostgresPaymentService(uow db.UnitOfWork, bus eventbus.EventBus, recorder audit.AuditRecorder, readers ...any) PaymentService {
+	return postgresadapter.NewService(uow, bus, recorder, readers...)
 }
 
 func (s *paymentService) RecordPayment(_ context.Context, payment *Payment) (*Payment, error) {

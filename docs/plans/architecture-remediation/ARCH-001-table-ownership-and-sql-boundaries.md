@@ -88,7 +88,8 @@
 
 - **مخاطر التوافق:** تمرير `tx db.Tx` يحافظ على نفس سياق القفل (`FOR UPDATE` في جداول المالك عند اللزوم) دون كسر معاملات Postgres.
 - **مخاطر الترتيب:** يجب التأكد من أن `orders` لا يعتمد على `fulfillment` أو `invoicing` (الاتجاه دائمًا للأعلى نحو المالك السابق في DAG).
+- تُعرّف عقود القراءة العامة في واجهة الوحدة، وتُحفظ أنواع العقود المشتركة في حزمة داخلية عند الحاجة لتجنب دورة استيراد بين واجهة الوحدة ومحولها.
 - **معايير القبول والتحقق:**
   1. `go vet ./...` ينجح دون أخطاء.
-  2. `go test -v ./tests/architecture/...` ينجح في `TestTableOwnershipContainment` بـ **0 مخالفات**.
+  2. `go test -v ./tests/architecture/...` ينجح في `TestTableOwnershipContainment` بلا مخالفات، ويتحقق `TestReaderImplementationsAreInPostgresAdapters` من موضع تطبيقات القراء.
   3. `go test -race ./...` واختبارات التكامل في `tests/integration/...` تنجح بالكامل.

@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+	"github.com/osmai4603-collab/sales_backend/internal/modules/catalog"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/pricing/internal/application"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/pricing/internal/domain"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/security"
@@ -12,16 +13,23 @@ import (
 )
 
 type engine struct {
-	uow        db.UnitOfWork
-	calculator domain.PricingCalculator
+	uow           db.UnitOfWork
+	calculator    domain.PricingCalculator
+	catalogReader catalog.CatalogReader
 }
 
-func NewEngine(uow db.UnitOfWork) application.Engine {
-	return engine{uow: uow, calculator: domain.PricingCalculator{}}
+func NewEngine(uow db.UnitOfWork, readers ...any) application.Engine {
+	result := engine{uow: uow, calculator: domain.PricingCalculator{}, catalogReader: catalog.NewPostgresCatalogReader()}
+	for _, reader := range readers {
+		if typed, ok := reader.(catalog.CatalogReader); ok {
+			result.catalogReader = typed
+		}
+	}
+	return result
 }
 
 func (e engine) QuoteLines(ctx context.Context, req domain.PricingRequest) (domain.PricingBreakdown, error) {
-	resolved, err := ResolveLines(ctx, e.uow, req, security.ErrInvalidScope, domain.ErrInvalidPricingAmount)
+	resolved, err := ResolveLines(ctx, e.uow, e.catalogReader, req, security.ErrInvalidScope, domain.ErrInvalidPricingAmount)
 	if err != nil {
 		return domain.PricingBreakdown{}, err
 	}
@@ -32,7 +40,7 @@ func (engine) ValidateManualDiscount(discountPct string, maxRoleDiscountPct stri
 	return application.NewEngine().ValidateManualDiscount(discountPct, maxRoleDiscountPct)
 }
 
-func ResolveLines(ctx context.Context, uow db.UnitOfWork, req domain.PricingRequest, invalidScope, invalidAmount error) (domain.PricingRequest, error) {
+func ResolveLines(ctx context.Context, uow db.UnitOfWork, catalogReader catalog.CatalogReader, req domain.PricingRequest, invalidScope, invalidAmount error) (domain.PricingRequest, error) {
 	auth, ok := security.FromContext(ctx)
 	if !ok || auth.TenantID == uuid.Nil || auth.CompanyID == uuid.Nil {
 		return domain.PricingRequest{}, invalidScope
@@ -45,19 +53,23 @@ func ResolveLines(ctx context.Context, uow db.UnitOfWork, req domain.PricingRequ
 			if err != nil {
 				return invalidAmount
 			}
+			products, err := catalogReader.ResolveProductUnits(ctx, tx, auth.TenantID, auth.CompanyID, []uuid.UUID{productID})
+			if err != nil {
+				return err
+			}
+			product, ok := products[productID]
+			if !ok || !product.IsSellable {
+				return invalidAmount
+			}
 			rows, err := tx.Query(ctx, `
 				SELECT pli.unit_price,pli.tax_rate
-				FROM products p
-				JOIN units_of_measure u ON u.id=p.base_uom_id
-				JOIN price_list_items pli ON pli.product_id=p.id AND pli.uom_id=u.id
+				FROM price_list_items pli
 				JOIN price_lists pl ON pl.id=pli.price_list_id
-				WHERE p.id=$1 AND p.tenant_id=$2 AND p.company_id=$3 AND p.is_sellable
-				  AND u.tenant_id=$2 AND u.company_id=$3
-				  AND pl.tenant_id=$2 AND pl.company_id=$3 AND pl.is_active
-				  AND pl.currency=$4
+				WHERE pli.product_id=$1 AND pli.uom_id=$2
+				  AND pl.tenant_id=$3 AND pl.company_id=$4 AND pl.is_active AND pl.currency=$5
 				  AND pl.valid_from<=now() AND (pl.valid_to IS NULL OR pl.valid_to>=now())
 				ORDER BY pl.priority,pl.valid_from DESC LIMIT 1`,
-				productID, auth.TenantID, auth.CompanyID, req.Currency)
+				productID, product.BaseUOMID, auth.TenantID, auth.CompanyID, req.Currency)
 			if err != nil {
 				return err
 			}

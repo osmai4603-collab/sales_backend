@@ -45,8 +45,8 @@ func NewReturnsServiceWithRepository(repo returnapplication.ReturnRepository) Re
 	return &returnsService{store: make(map[uuid.UUID]*SalesReturn), repo: repo}
 }
 
-func NewPostgresReturnsService(uow db.UnitOfWork, bus eventbus.EventBus, recorder audit.AuditRecorder) ReturnsService {
-	return postgresadapter.NewService(uow, bus, recorder)
+func NewPostgresReturnsService(uow db.UnitOfWork, bus eventbus.EventBus, recorder audit.AuditRecorder, readers ...any) ReturnsService {
+	return postgresadapter.NewService(uow, bus, recorder, readers...)
 }
 func (s *returnsService) RequestReturn(_ context.Context, ret *SalesReturn, quantitySnapshots ...map[uuid.UUID]decimal.Decimal) (*SalesReturn, error) {
 	returnable, previous := make(map[uuid.UUID]decimal.Decimal), make(map[uuid.UUID]decimal.Decimal)

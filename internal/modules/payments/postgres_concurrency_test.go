@@ -2,6 +2,7 @@ package payments
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"sync"
 	"sync/atomic"
@@ -71,6 +72,21 @@ func TestPostgresConcurrentAllocationsRespectInvoiceBalance(t *testing.T) {
 		return nil
 	}); err != nil {
 		t.Fatalf("register advance handler: %v", err)
+	}
+	if err := bus.RegisterHandler("AdvanceReceived", func(ctx context.Context, tx db.Tx, event eventbus.Event) error {
+		payload, err := json.Marshal(event.Payload)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `
+			INSERT INTO integration_outbox
+				(source_event_id,event_type,tenant_id,company_id,idempotency_key,ordering_key,payload)
+			VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb)`,
+			event.EventID.String(), event.Type, event.TenantID, event.CompanyID,
+			event.EventID.String(), event.AggregateID.String(), payload)
+		return err
+	}); err != nil {
+		t.Fatalf("register advance outbox handler: %v", err)
 	}
 	service := NewPostgresPaymentService(unitOfWork, bus, nil)
 	authContext := security.WithContext(ctx, security.AuthContext{

@@ -62,6 +62,9 @@ const (
 type OrderLine struct {
 	ID                uuid.UUID       `json:"id"`
 	ProductID         uuid.UUID       `json:"product_id"`
+	ItemRef           string          `json:"-"`
+	ProductName       string          `json:"-"`
+	UOMCode           string          `json:"-"`
 	UOMID             uuid.UUID       `json:"uom_id"`
 	OrderedQuantity   decimal.Decimal `json:"ordered_quantity"`
 	DeliveredQuantity decimal.Decimal `json:"delivered_quantity"`
@@ -86,6 +89,7 @@ type SalesOrder struct {
 	TenantID          uuid.UUID         `json:"tenant_id"`
 	CompanyID         uuid.UUID         `json:"company_id"`
 	CustomerID        uuid.UUID         `json:"customer_id"`
+	CustomerRef       string            `json:"-"`
 	OrderNumber       string            `json:"order_number"`
 	Currency          string            `json:"currency"`
 	OrderStatus       OrderStatus       `json:"order_status"`

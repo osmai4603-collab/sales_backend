@@ -2,9 +2,12 @@ package postgres
 
 import (
 	"context"
+	"errors"
 
 	"github.com/google/uuid"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/audit"
+	"github.com/osmai4603-collab/sales_backend/internal/modules/customers"
+	"github.com/osmai4603-collab/sales_backend/internal/modules/invoicing"
 	paymentdomain "github.com/osmai4603-collab/sales_backend/internal/modules/payments/internal/domain"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/security"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/db"
@@ -25,13 +28,28 @@ var (
 )
 
 type postgresPaymentService struct {
-	uow   db.UnitOfWork
-	bus   eventbus.EventBus
-	audit audit.AuditRecorder
+	uow            db.UnitOfWork
+	bus            eventbus.EventBus
+	audit          audit.AuditRecorder
+	customerReader customers.CustomerReader
+	invoiceReader  invoicing.InvoiceReader
 }
 
-func NewService(uow db.UnitOfWork, bus eventbus.EventBus, recorder audit.AuditRecorder) *postgresPaymentService {
-	return &postgresPaymentService{uow: uow, bus: bus, audit: recorder}
+func NewService(uow db.UnitOfWork, bus eventbus.EventBus, recorder audit.AuditRecorder, readers ...any) *postgresPaymentService {
+	service := &postgresPaymentService{
+		uow: uow, bus: bus, audit: recorder,
+		customerReader: customers.NewPostgresCustomerReader(),
+		invoiceReader:  invoicing.NewPostgresInvoiceReader(),
+	}
+	for _, reader := range readers {
+		switch typed := reader.(type) {
+		case customers.CustomerReader:
+			service.customerReader = typed
+		case invoicing.InvoiceReader:
+			service.invoiceReader = typed
+		}
+	}
+	return service
 }
 
 func clonePayment(p *Payment) *Payment {
@@ -90,24 +108,15 @@ func (s *postgresPaymentService) record(ctx context.Context, payment *Payment, p
 			persisted = existing
 			return nil
 		}
-		customerRows, err := tx.Query(ctx, `
-			SELECT default_currency,customer_ref FROM customers
-			WHERE id=$1 AND tenant_id=$2 AND company_id=$3 AND status='Active'`,
-			created.CustomerID, auth.TenantID, auth.CompanyID)
+		customer, err := s.customerReader.GetActiveCustomerForOrder(ctx, tx, auth.TenantID, auth.CompanyID, created.CustomerID)
 		if err != nil {
+			if errors.Is(err, customers.ErrValidation) {
+				return ErrInvalidAllocationTarget
+			}
 			return err
 		}
-		if !customerRows.Next() {
-			customerRows.Close()
-			return ErrInvalidAllocationTarget
-		}
-		var customerCurrency, customerRef string
-		if err := customerRows.Scan(&customerCurrency, &customerRef); err != nil {
-			customerRows.Close()
-			return err
-		}
-		customerRows.Close()
-		if customerCurrency != created.Currency {
+		customerRef := customer.CustomerRef
+		if customer.DefaultCurrency != created.Currency {
 			return ErrInvalidAllocationTarget
 		}
 		if s.audit != nil {
@@ -166,46 +175,19 @@ func (s *postgresPaymentService) AllocatePayment(ctx context.Context, paymentID,
 			return err
 		}
 		payRows.Close()
-		invoiceRows, err := tx.Query(ctx, `
-			SELECT customer_id,company_id,currency,commercial_status,total,order_id,invoice_number
-			FROM sales_invoices WHERE id=$1 AND tenant_id=$2 AND company_id=$3 FOR UPDATE`,
-			invoiceID, auth.TenantID, auth.CompanyID)
+		invoice, err := s.invoiceReader.GetInvoiceSnapshotTx(ctx, tx, auth.TenantID, auth.CompanyID, invoiceID)
 		if err != nil {
 			return err
 		}
-		defer invoiceRows.Close()
-		if !invoiceRows.Next() {
-			return ErrInvalidAllocationTarget
-		}
-		var invCustomer, invCompany uuid.UUID
-		var invCurrency, commercial, invoiceNumber string
-		var orderID uuid.UUID
-		var total decimal.Decimal
-		if err := invoiceRows.Scan(&invCustomer, &invCompany, &invCurrency, &commercial, &total, &orderID, &invoiceNumber); err != nil {
-			return err
-		}
-		if err := invoiceRows.Err(); err != nil {
-			invoiceRows.Close()
-			return err
-		}
-		invoiceRows.Close()
-		customerRows, err := tx.Query(ctx, `
-			SELECT customer_ref FROM customers
-			WHERE id=$1 AND tenant_id=$2 AND company_id=$3`,
-			invCustomer, auth.TenantID, auth.CompanyID)
+		invCustomer, invCompany, invCurrency := invoice.CustomerID, invoice.CompanyID, invoice.Currency
+		commercial, total, orderID, invoiceNumber := invoice.CommercialStatus, invoice.Total, invoice.OrderID, invoice.InvoiceNumber
+		customerRef, err := s.customerReader.GetCustomerRef(ctx, tx, auth.TenantID, auth.CompanyID, invCustomer)
 		if err != nil {
+			if errors.Is(err, customers.ErrValidation) {
+				return ErrInvalidAllocationTarget
+			}
 			return err
 		}
-		if !customerRows.Next() {
-			customerRows.Close()
-			return ErrInvalidAllocationTarget
-		}
-		var customerRef string
-		if err := customerRows.Scan(&customerRef); err != nil {
-			customerRows.Close()
-			return err
-		}
-		customerRows.Close()
 		allocatedRows, err := tx.Query(ctx, `SELECT coalesce(sum(allocated_amount),0) FROM payment_allocations WHERE invoice_id=$1`, invoiceID)
 		if err != nil {
 			return err
@@ -344,26 +326,11 @@ func (s *postgresPaymentService) RecordRefund(ctx context.Context, refund *Refun
 			refundRows.Close()
 			refundableBalance = paymentAmount.Sub(allocated).Sub(refunded)
 		} else {
-			rows, err := tx.Query(ctx, `
-				SELECT total,customer_id,commercial_status FROM credit_notes
-				WHERE id=$1 AND tenant_id=$2 AND company_id=$3 FOR UPDATE`,
-				refund.CreditNoteID, auth.TenantID, auth.CompanyID)
+			creditNote, err := s.invoiceReader.GetCreditNoteSnapshotTx(ctx, tx, auth.TenantID, auth.CompanyID, refund.CreditNoteID)
 			if err != nil {
 				return err
 			}
-			if !rows.Next() {
-				rows.Close()
-				return ErrExceedsRefundableBalance
-			}
-			var creditTotal decimal.Decimal
-			var customerID uuid.UUID
-			var status string
-			if err := rows.Scan(&creditTotal, &customerID, &status); err != nil {
-				rows.Close()
-				return err
-			}
-			rows.Close()
-			if customerID != refund.CustomerID || status != "COMMERCIAL_POSTED" {
+			if creditNote.CustomerID != refund.CustomerID || creditNote.CommercialStatus != "COMMERCIAL_POSTED" {
 				return ErrExceedsRefundableBalance
 			}
 			refundRows, err := tx.Query(ctx, `SELECT coalesce(sum(amount),0) FROM refunds WHERE credit_note_id=$1`, refund.CreditNoteID)
@@ -378,7 +345,7 @@ func (s *postgresPaymentService) RecordRefund(ctx context.Context, refund *Refun
 				}
 			}
 			refundRows.Close()
-			refundableBalance = creditTotal.Sub(refunded)
+			refundableBalance = creditNote.Total.Sub(refunded)
 		}
 		newRefund, err := NewPostgresRefund(refund, auth, refundableBalance)
 		if err != nil {
@@ -401,22 +368,14 @@ func (s *postgresPaymentService) RecordRefund(ctx context.Context, refund *Refun
 		}
 		if s.bus != nil {
 			var customerRef, currency string
-			customerRows, err := tx.Query(ctx, `
-				SELECT customer_ref,default_currency FROM customers
-				WHERE id=$1 AND tenant_id=$2 AND company_id=$3`,
-				refund.CustomerID, auth.TenantID, auth.CompanyID)
+			customer, err := s.customerReader.GetCustomerPaymentSnapshot(ctx, tx, auth.TenantID, auth.CompanyID, refund.CustomerID)
 			if err != nil {
 				return err
 			}
-			if !customerRows.Next() {
-				customerRows.Close()
+			if customer.CustomerRef == "" {
 				return ErrExceedsRefundableBalance
 			}
-			if err := customerRows.Scan(&customerRef, &currency); err != nil {
-				customerRows.Close()
-				return err
-			}
-			customerRows.Close()
+			customerRef, currency = customer.CustomerRef, customer.DefaultCurrency
 			if err := s.bus.PublishWithinTx(ctx, tx, eventbus.Event{
 				Type: "SalesRefundIssued", TenantID: auth.TenantID, CompanyID: auth.CompanyID, AggregateID: created.ID,
 				Payload: map[string]any{

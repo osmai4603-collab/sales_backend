@@ -5,6 +5,9 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/audit"
+	"github.com/osmai4603-collab/sales_backend/internal/modules/fulfillment"
+	"github.com/osmai4603-collab/sales_backend/internal/modules/invoicing"
+	"github.com/osmai4603-collab/sales_backend/internal/modules/orders"
 	returndomain "github.com/osmai4603-collab/sales_backend/internal/modules/returns/internal/domain"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/security"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/db"
@@ -21,13 +24,32 @@ var (
 )
 
 type postgresReturnsService struct {
-	uow   db.UnitOfWork
-	bus   eventbus.EventBus
-	audit audit.AuditRecorder
+	uow            db.UnitOfWork
+	bus            eventbus.EventBus
+	audit          audit.AuditRecorder
+	invoiceReader  invoicing.InvoiceReader
+	deliveryReader fulfillment.DeliveryReader
+	orderReader    orders.OrderReader
 }
 
-func NewService(uow db.UnitOfWork, bus eventbus.EventBus, recorder audit.AuditRecorder) *postgresReturnsService {
-	return &postgresReturnsService{uow: uow, bus: bus, audit: recorder}
+func NewService(uow db.UnitOfWork, bus eventbus.EventBus, recorder audit.AuditRecorder, readers ...any) *postgresReturnsService {
+	service := &postgresReturnsService{
+		uow: uow, bus: bus, audit: recorder,
+		invoiceReader:  invoicing.NewPostgresInvoiceReader(),
+		deliveryReader: fulfillment.NewPostgresDeliveryReader(uow),
+		orderReader:    orders.NewPostgresOrderReader(),
+	}
+	for _, reader := range readers {
+		switch typed := reader.(type) {
+		case invoicing.InvoiceReader:
+			service.invoiceReader = typed
+		case fulfillment.DeliveryReader:
+			service.deliveryReader = typed
+		case orders.OrderReader:
+			service.orderReader = typed
+		}
+	}
+	return service
 }
 
 func cloneReturn(r *SalesReturn) *SalesReturn {
@@ -60,36 +82,21 @@ func (s *postgresReturnsService) RequestReturn(ctx context.Context, ret *SalesRe
 			return ErrMissingReturnReference
 		}
 		if ret.OriginalInvoiceID != uuid.Nil {
-			rows, err := tx.Query(ctx, `
-				SELECT sil.id,sil.quantity,sil.unit_price,sil.discount,sil.tax
-				FROM sales_invoice_lines sil JOIN sales_invoices si ON si.id=sil.invoice_id
-				WHERE si.id=$1 AND si.tenant_id=$2 AND si.company_id=$3 FOR UPDATE OF sil`,
-				ret.OriginalInvoiceID, auth.TenantID, auth.CompanyID)
+			invoice, err := s.invoiceReader.GetInvoiceSnapshotTx(ctx, tx, auth.TenantID, auth.CompanyID, ret.OriginalInvoiceID)
 			if err != nil {
 				return err
 			}
-			defer rows.Close()
-			for rows.Next() {
-				var id uuid.UUID
-				var qty, price, discount, tax decimal.Decimal
-				if err := rows.Scan(&id, &qty, &price, &discount, &tax); err != nil {
-					return err
+			for _, line := range invoice.Lines {
+				returnableQty[line.ID] = line.Quantity
+				unitPrices[line.ID] = line.UnitPrice
+				if line.Quantity.IsPositive() {
+					discountPerUnit[line.ID] = line.Discount.Div(line.Quantity)
 				}
-				returnableQty[id] = qty
-				unitPrices[id] = price
-				if qty.IsPositive() {
-					discountPerUnit[id] = discount.Div(qty)
-				}
-				taxable := qty.Mul(price).Sub(discount)
+				taxable := line.Quantity.Mul(line.UnitPrice).Sub(line.Discount)
 				if taxable.IsPositive() {
-					taxRates[id] = tax.Mul(decimal.NewFromInt(100)).Div(taxable)
+					taxRates[line.ID] = line.Tax.Mul(decimal.NewFromInt(100)).Div(taxable)
 				}
 			}
-			if err := rows.Err(); err != nil {
-				rows.Close()
-				return err
-			}
-			rows.Close()
 			priorRows, err := tx.Query(ctx, `
 				SELECT srl.invoice_line_id,coalesce(sum(srl.quantity),0)
 				FROM sales_return_lines srl
@@ -114,32 +121,28 @@ func (s *postgresReturnsService) RequestReturn(ctx context.Context, ret *SalesRe
 			}
 			priorRows.Close()
 		} else {
-			rows, err := tx.Query(ctx, `
-				SELECT dl.order_line_id,dl.quantity,sol.unit_price,sol.line_discount_pct,sol.tax_rate
-				FROM delivery_lines dl JOIN deliveries d ON d.id=dl.delivery_id
-				JOIN sales_order_lines sol ON sol.id=dl.order_line_id
-				WHERE d.id=$1 AND d.tenant_id=$2 AND d.company_id=$3 FOR UPDATE OF dl`,
-				ret.DeliveryID, auth.TenantID, auth.CompanyID)
+			delivery, err := s.deliveryReader.GetDeliverySnapshotTx(ctx, tx, auth.TenantID, auth.CompanyID, ret.DeliveryID)
 			if err != nil {
 				return err
 			}
-			defer rows.Close()
-			for rows.Next() {
-				var id uuid.UUID
-				var qty, price, discountPct, taxRate decimal.Decimal
-				if err := rows.Scan(&id, &qty, &price, &discountPct, &taxRate); err != nil {
-					return err
-				}
-				returnableQty[id] = qty
-				unitPrices[id] = price
-				discountPerUnit[id] = price.Mul(discountPct).Div(decimal.NewFromInt(100))
-				taxRates[id] = taxRate
-			}
-			if err := rows.Err(); err != nil {
-				rows.Close()
+			order, err := s.orderReader.GetOrderSnapshotTx(ctx, tx, auth.TenantID, auth.CompanyID, delivery.OrderID)
+			if err != nil {
 				return err
 			}
-			rows.Close()
+			orderLines := make(map[uuid.UUID]orders.OrderLine, len(order.Lines))
+			for _, line := range order.Lines {
+				orderLines[line.ID] = line
+			}
+			for _, deliveryLine := range delivery.Lines {
+				line, ok := orderLines[deliveryLine.OrderLineID]
+				if !ok {
+					return ErrMissingReturnReference
+				}
+				returnableQty[line.ID] = deliveryLine.Quantity
+				unitPrices[line.ID] = line.UnitPrice
+				discountPerUnit[line.ID] = line.UnitPrice.Mul(line.LineDiscountPct).Div(decimal.NewFromInt(100))
+				taxRates[line.ID] = line.TaxRate
+			}
 			priorRows, err := tx.Query(ctx, `
 				SELECT srl.order_line_id,coalesce(sum(srl.quantity),0)
 				FROM sales_return_lines srl
@@ -300,6 +303,37 @@ func (s *postgresReturnsService) InspectReturn(ctx context.Context, id uuid.UUID
 		if r.Status != "Approved" {
 			return ErrInvalidReturnTransition
 		}
+		lineRows, err := tx.Query(ctx, `
+			SELECT invoice_line_id,order_line_id,quantity,unit_price,discount,tax_rate
+			FROM sales_return_lines WHERE return_id=$1 ORDER BY id`, id)
+		if err != nil {
+			return err
+		}
+		eventLines := make([]map[string]string, 0)
+		for lineRows.Next() {
+			var invoiceLineID, orderLineID *uuid.UUID
+			var quantity, unitPrice, discount, taxRate decimal.Decimal
+			if err := lineRows.Scan(&invoiceLineID, &orderLineID, &quantity, &unitPrice, &discount, &taxRate); err != nil {
+				lineRows.Close()
+				return err
+			}
+			line := map[string]string{
+				"quantity": quantity.String(), "unit_price": unitPrice.String(),
+				"discount": discount.String(), "tax_rate": taxRate.String(),
+			}
+			if invoiceLineID != nil {
+				line["invoice_line_id"] = invoiceLineID.String()
+			}
+			if orderLineID != nil {
+				line["order_line_id"] = orderLineID.String()
+			}
+			eventLines = append(eventLines, line)
+		}
+		if err := lineRows.Err(); err != nil {
+			lineRows.Close()
+			return err
+		}
+		lineRows.Close()
 		r.Status = "Inspected"
 		if _, err := tx.Exec(ctx, `UPDATE sales_returns SET status='Inspected',inspected_at=now(),updated_at=now() WHERE id=$1`, id); err != nil {
 			return err
@@ -313,7 +347,11 @@ func (s *postgresReturnsService) InspectReturn(ctx context.Context, id uuid.UUID
 			}
 		}
 		if s.bus != nil {
-			if err := s.bus.PublishWithinTx(ctx, tx, eventbus.Event{Type: "ReturnApproved", TenantID: auth.TenantID, CompanyID: auth.CompanyID, AggregateID: id, Payload: map[string]any{"return_id": id, "original_invoice_id": r.OriginalInvoiceID, "delivery_id": r.DeliveryID, "actor_id": auth.UserID, "correlation_id": auth.CorrelationID}}); err != nil {
+			if err := s.bus.PublishWithinTx(ctx, tx, eventbus.Event{Type: "ReturnApproved", TenantID: auth.TenantID, CompanyID: auth.CompanyID, AggregateID: id, Payload: map[string]any{
+				"return_id": id, "return_number": r.ReturnNumber, "original_invoice_id": r.OriginalInvoiceID,
+				"delivery_id": r.DeliveryID, "lines": eventLines,
+				"actor_id": auth.UserID, "correlation_id": auth.CorrelationID,
+			}}); err != nil {
 				return err
 			}
 		}

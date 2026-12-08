@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	customerpostgres "github.com/osmai4603-collab/sales_backend/internal/modules/customers/internal/adapters/postgres"
+	customercontracts "github.com/osmai4603-collab/sales_backend/internal/modules/customers/internal/contracts"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/security"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/db"
 )
@@ -16,7 +18,7 @@ var (
 	ErrCustomerInactive       = errors.New("customer is inactive")
 	ErrCustomerSuspended      = errors.New("customer is suspended")
 	ErrCustomerBlocked        = errors.New("customer is blocked")
-	ErrValidation             = errors.New("customer validation failed")
+	ErrValidation             = customercontracts.ErrValidation
 	ErrBillingAddressRequired = errors.New("billing address required for deferred sale")
 )
 
@@ -78,6 +80,11 @@ type CustomerFacade interface {
 	GetCustomerProfile(ctx context.Context, id uuid.UUID) (CustomerProfile, error)
 	EnsureCustomerActive(ctx context.Context, id uuid.UUID) error
 }
+
+type CustomerOrderSnapshot = customercontracts.CustomerOrderSnapshot
+type CustomerReader = customercontracts.CustomerReader
+
+func NewPostgresCustomerReader() CustomerReader { return customerpostgres.NewCustomerReader() }
 
 type customerFacade struct {
 	mu        sync.RWMutex

@@ -7,9 +7,12 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/audit"
+	"github.com/osmai4603-collab/sales_backend/internal/modules/customers"
 	postgresadapter "github.com/osmai4603-collab/sales_backend/internal/modules/invoicing/internal/adapters/postgres"
 	invoicingapplication "github.com/osmai4603-collab/sales_backend/internal/modules/invoicing/internal/application"
+	invoicingcontracts "github.com/osmai4603-collab/sales_backend/internal/modules/invoicing/internal/contracts"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/invoicing/internal/domain"
+	"github.com/osmai4603-collab/sales_backend/internal/modules/orders"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/db"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/eventbus"
 	"github.com/shopspring/decimal"
@@ -40,6 +43,10 @@ type InvoicingService interface {
 	IssueDebitNote(ctx context.Context, note *DebitNote) (*DebitNote, error)
 	GetInvoiceSummary(ctx context.Context, id uuid.UUID) (*SalesInvoice, error)
 }
+
+type InvoiceSnapshot = invoicingcontracts.InvoiceSnapshot
+type CreditNoteSnapshot = invoicingcontracts.CreditNoteSnapshot
+type InvoiceReader = invoicingcontracts.InvoiceReader
 type invoicingService struct {
 	mu       sync.RWMutex
 	invoices map[uuid.UUID]*SalesInvoice
@@ -55,9 +62,11 @@ func NewInvoicingServiceWithRepository(repo invoicingapplication.InvoiceReposito
 	return &invoicingService{invoices: make(map[uuid.UUID]*SalesInvoice), credits: make(map[uuid.UUID]*CreditNote), debits: make(map[uuid.UUID]*DebitNote), repo: repo}
 }
 
-func NewPostgresInvoicingService(uow db.UnitOfWork, bus eventbus.EventBus, recorder audit.AuditRecorder) InvoicingService {
-	return postgresadapter.NewService(uow, bus, recorder)
+func NewPostgresInvoicingService(uow db.UnitOfWork, bus eventbus.EventBus, recorder audit.AuditRecorder, readers ...any) InvoicingService {
+	return postgresadapter.NewService(uow, bus, recorder, readers...)
 }
+
+func NewPostgresInvoiceReader() InvoiceReader { return postgresadapter.NewInvoiceReader() }
 
 // UpdateDocumentAccountingStatus updates accounting status through the invoicing module boundary.
 // It is intended for integration workers consuming document accounting outcomes.
@@ -80,8 +89,8 @@ func UpdateDocumentAccountingStatus(ctx context.Context, uow db.UnitOfWork, even
 	return postgresadapter.UpdateDocumentAccountingStatus(ctx, uow, eventType, tenantID, companyID, documentID, localStatus)
 }
 
-func RegisterReturnApprovalHandler(registrar eventbus.HandlerRegistrar, publisher eventbus.EventBus, recorder audit.AuditRecorder) error {
-	return postgresadapter.RegisterReturnApprovalHandler(registrar, publisher, recorder)
+func RegisterReturnApprovalHandler(registrar eventbus.HandlerRegistrar, publisher eventbus.EventBus, recorder audit.AuditRecorder, customerReader customers.CustomerReader, orderReader orders.OrderReader) error {
+	return postgresadapter.RegisterReturnApprovalHandler(registrar, publisher, recorder, customerReader, orderReader)
 }
 func (s *invoicingService) CreateInvoice(_ context.Context, invoice *SalesInvoice, policy string, quantitySnapshots ...map[uuid.UUID]decimal.Decimal) (*SalesInvoice, error) {
 	ordered, delivered, previously := make(map[uuid.UUID]decimal.Decimal), make(map[uuid.UUID]decimal.Decimal), make(map[uuid.UUID]decimal.Decimal)

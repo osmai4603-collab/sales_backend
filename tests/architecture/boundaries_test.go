@@ -220,11 +220,9 @@ func TestTableOwnershipContainment(t *testing.T) {
 			relativePath, relErr := filepath.Rel(root, path)
 			if relErr == nil {
 				relativePath = filepath.ToSlash(relativePath)
-				// Infrastructure adapters, read-model queries, and projections are
-				// allowed to integrate across owned tables. Domain and public module
-				// roots must not expose or query those tables directly.
-				if strings.Contains(relativePath, "/internal/adapters/") ||
-					strings.Contains(relativePath, "/internal/queries/") ||
+				// Read-model queries and projections may combine owned tables;
+				// application adapters must go through the owning module's reader.
+				if strings.Contains(relativePath, "/internal/queries/") ||
 					strings.Contains(relativePath, "/internal/projections/") {
 					return nil
 				}
@@ -265,6 +263,75 @@ func TestTableOwnershipContainment(t *testing.T) {
 		})
 		if err != nil {
 			t.Fatalf("walk %s: %v", scanRoot, err)
+		}
+	}
+}
+
+func TestReaderImplementationsAreInPostgresAdapters(t *testing.T) {
+	root, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("get test working directory: %v", err)
+	}
+	root = filepath.Clean(root + "/../..")
+
+	readerOwners := map[string]string{
+		"GetCustomerRef":             "customers",
+		"GetActiveCustomerForOrder":  "customers",
+		"GetCustomerPaymentSnapshot": "customers",
+		"ResolveProductUnits":        "catalog",
+		"GetCustomerCreditState":     "credit",
+		"ResolveLinePrice":           "pricing",
+		"GetMaximumRoleDiscount":     "pricing",
+		"GetInvoiceSnapshotTx":       "invoicing",
+		"GetCreditNoteSnapshotTx":    "invoicing",
+		"GetDeliverySnapshotTx":      "fulfillment",
+		"GetOrderSnapshotTx":         "orders",
+		"AddDeliveredQuantitiesTx":   "orders",
+	}
+	foundMethods := make(map[string]int, len(readerOwners))
+
+	err = filepath.Walk(filepath.Join(root, "internal/modules"), func(path string, info os.FileInfo, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if info.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		fset := token.NewFileSet()
+		file, err := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
+		if err != nil {
+			return err
+		}
+		relativePath, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		relativePath = filepath.ToSlash(relativePath)
+		ast.Inspect(file, func(node ast.Node) bool {
+			function, ok := node.(*ast.FuncDecl)
+			if !ok || function.Recv == nil {
+				return true
+			}
+			owner, isReaderMethod := readerOwners[function.Name.Name]
+			if !isReaderMethod {
+				return true
+			}
+			expectedPath := "internal/modules/" + owner + "/internal/adapters/postgres/"
+			if !strings.HasPrefix(relativePath, expectedPath) {
+				t.Errorf("reader implementation %s must live under %s, found %s", function.Name.Name, expectedPath, relativePath)
+				return true
+			}
+			foundMethods[function.Name.Name]++
+			return true
+		})
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk module sources: %v", err)
+	}
+	for method := range readerOwners {
+		if foundMethods[method] != 1 {
+			t.Errorf("expected exactly one %s implementation in its owner's Postgres adapter, found %d", method, foundMethods[method])
 		}
 	}
 }

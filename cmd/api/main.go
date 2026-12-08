@@ -11,6 +11,7 @@ import (
 	"github.com/osmai4603-collab/sales_backend/configs"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/audit"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/catalog"
+	"github.com/osmai4603-collab/sales_backend/internal/modules/credit"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/customers"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/fulfillment"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/integration"
@@ -72,7 +73,14 @@ func main() {
 
 	customerFacade := customers.NewPostgresCustomerFacade(pool)
 	catalogService := catalog.NewPostgresCatalogService(pool)
-	pricingEngine := pricing.NewPostgresPricingEngine(pool)
+	customerReader := customers.NewPostgresCustomerReader()
+	catalogReader := catalog.NewPostgresCatalogReader()
+	pricingEngine := pricing.NewPostgresPricingEngine(pool, catalogReader)
+	pricingReader := pricing.NewPostgresPricingReader()
+	creditReader := credit.NewPostgresCreditReader()
+	orderReader := orders.NewPostgresOrderReader(customerReader, catalogReader)
+	deliveryReader := fulfillment.NewPostgresDeliveryReader(pool)
+	invoiceReader := invoicing.NewPostgresInvoiceReader()
 	quotationService := quotations.NewPostgresQuotationService(pool, clock.SystemClock{})
 	orderAudit := audit.NewPostgresRecorder(pool)
 	orderOutbox := eventbus.New()
@@ -82,17 +90,17 @@ func main() {
 	if err := orders.RegisterEventListeners(orderOutbox); err != nil {
 		log.Fatal(err)
 	}
-	if err := invoicing.RegisterReturnApprovalHandler(orderOutbox, orderOutbox, orderAudit); err != nil {
+	if err := invoicing.RegisterReturnApprovalHandler(orderOutbox, orderOutbox, orderAudit, customerReader, orderReader); err != nil {
 		log.Fatal(err)
 	}
 	if err := sales_reporting.RegisterProjectionHandlers(orderOutbox); err != nil {
 		log.Fatal(err)
 	}
-	orderService := orders.NewPostgresOrderService(pool, orderOutbox, orderAudit)
-	fulfillmentService := fulfillment.NewPostgresFulfillmentService(pool, orderOutbox, orderAudit)
-	invoicingService := invoicing.NewPostgresInvoicingService(pool, orderOutbox, orderAudit)
-	paymentService := payments.NewPostgresPaymentService(pool, orderOutbox, orderAudit)
-	returnsService := returns.NewPostgresReturnsService(pool, orderOutbox, orderAudit)
+	orderService := orders.NewPostgresOrderService(pool, orderOutbox, orderAudit, customerReader, catalogReader, pricingReader, creditReader)
+	fulfillmentService := fulfillment.NewPostgresFulfillmentService(pool, orderOutbox, orderAudit, orderReader)
+	invoicingService := invoicing.NewPostgresInvoicingService(pool, orderOutbox, orderAudit, orderReader, customerReader, catalogReader, invoiceReader)
+	paymentService := payments.NewPostgresPaymentService(pool, orderOutbox, orderAudit, customerReader, invoiceReader)
+	returnsService := returns.NewPostgresReturnsService(pool, orderOutbox, orderAudit, invoiceReader, deliveryReader, orderReader)
 	reportingQueries := sales_reporting.ReportingQueries{DB: pool}
 
 	httpapi.RegisterRoutes(httpServer.HandleFunc, httpapi.RouteDependencies{

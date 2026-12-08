@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/osmai4603-collab/sales_backend/internal/modules/orders"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/security"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/db"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/eventbus"
@@ -75,6 +76,9 @@ func TestPostgresConcurrentDeliveriesRespectOrderedQuantity(t *testing.T) {
 		}
 	}
 	bus := eventbus.New()
+	if err := orders.RegisterEventListeners(bus); err != nil {
+		t.Fatalf("register order event listeners: %v", err)
+	}
 	observedEvents := make(chan string, 8)
 	for _, eventType := range []string{"DeliveryRecorded", "DeliveryCompleted", "OrderFulfillmentCompleted"} {
 		if err := bus.RegisterHandler(eventType, func(_ context.Context, _ db.Tx, event eventbus.Event) error {

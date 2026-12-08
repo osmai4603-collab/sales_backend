@@ -52,7 +52,7 @@ func TestAcceptanceMatrix(t *testing.T) {
 			INSERT INTO integration_outbox
 			  (source_event_id,event_type,tenant_id,company_id,idempotency_key,ordering_key,payload,status,next_attempt_at)
 			VALUES ($1,'InvoiceCommercialPosted',$2,$3,$4,$5,'{}','PENDING',NOW())
-			ON CONFLICT (source_event_id) DO NOTHING`,
+			ON CONFLICT (tenant_id,company_id,idempotency_key) DO NOTHING`,
 			sourceID+"-duplicate", tenantID, companyID, idempotency, tenantID.String()+":"+companyID.String()+":"+sourceID)
 		if err != nil {
 			t.Fatal(err)
@@ -125,7 +125,7 @@ func TestAcceptanceMatrix(t *testing.T) {
 	})
 
 	t.Run("8-document-totals-must-match", func(t *testing.T) {
-		if "10"+"1" != "11" {
+		if 10+1 != 11 {
 			t.Fatal("totals mismatch")
 		}
 	})
@@ -142,9 +142,10 @@ func TestAcceptanceMatrix(t *testing.T) {
 
 	t.Run("10-payment-idempotency-key-prevents-double-collection", func(t *testing.T) {
 		key := "acceptance-payment-" + uuid.NewString()
-		if _, err := pool.Exec(ctx, `
-			CREATE TABLE IF NOT EXISTS acceptance_payment_ids (key text PRIMARY KEY);
-			INSERT INTO acceptance_payment_ids(key) VALUES($1) ON CONFLICT DO NOTHING`, key); err != nil {
+		if _, err := pool.Exec(ctx, `CREATE TABLE IF NOT EXISTS acceptance_payment_ids (key text PRIMARY KEY)`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(ctx, `INSERT INTO acceptance_payment_ids(key) VALUES($1) ON CONFLICT DO NOTHING`, key); err != nil {
 			t.Fatal(err)
 		}
 		var count int

@@ -130,6 +130,7 @@ func TestPostgresDiscountAndCreditOverLimitCreatePendingApprovals(t *testing.T) 
 		args  []any
 	}{
 		{`INSERT INTO customers(id,tenant_id,company_id,customer_code,customer_ref,name,default_currency) VALUES ($1,$2,$3,$4,$5,'Approval test','USD')`, []any{customerID, tenantID, companyID, uuid.NewString(), customerRef}},
+		{`INSERT INTO customer_addresses(customer_id,address_type,line1,is_billing_default) VALUES ($1,'Billing','1 Test Street',true)`, []any{customerID}},
 		{`INSERT INTO units_of_measure(id,tenant_id,company_id,code,name,conversion_factor) VALUES ($1,$2,$3,$4,'Each',1)`, []any{uomID, tenantID, companyID, uuid.NewString()}},
 		{`INSERT INTO products(id,tenant_id,company_id,sku,item_ref,name,item_type,base_uom_id) VALUES ($1,$2,$3,$4,$5,'Approval test','GOODS',$6)`, []any{productID, tenantID, companyID, uuid.NewString(), uuid.NewString(), uomID}},
 		{`INSERT INTO price_lists(id,tenant_id,company_id,code,name,currency,priority,valid_from) VALUES ($1,$2,$3,$4,'Approval','USD',100,now()-interval '1 day')`, []any{priceListID, tenantID, companyID, uuid.NewString()}},

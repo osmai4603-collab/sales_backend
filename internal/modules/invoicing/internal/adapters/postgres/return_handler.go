@@ -6,49 +6,37 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/audit"
+	"github.com/osmai4603-collab/sales_backend/internal/modules/customers"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/invoicing/internal/domain"
+	"github.com/osmai4603-collab/sales_backend/internal/modules/orders"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/db"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/eventbus"
 	"github.com/shopspring/decimal"
 )
 
-func RegisterReturnApprovalHandler(registrar eventbus.HandlerRegistrar, publisher eventbus.EventBus, recorder audit.AuditRecorder) error {
+func RegisterReturnApprovalHandler(registrar eventbus.HandlerRegistrar, publisher eventbus.EventBus, recorder audit.AuditRecorder, customerReader customers.CustomerReader, orderReader orders.OrderReader) error {
 	return registrar.RegisterHandler("ReturnApproved", func(ctx context.Context, tx db.Tx, event eventbus.Event) error {
-		rows, err := tx.Query(ctx, `
-			SELECT return_number,original_invoice_id
-			FROM sales_returns
-			WHERE id=$1 AND tenant_id=$2 AND company_id=$3 AND status='Inspected'
-			FOR UPDATE`,
-			event.AggregateID, event.TenantID, event.CompanyID)
+		payload, ok := event.Payload.(map[string]any)
+		if !ok {
+			return fmt.Errorf("return approval event has invalid payload")
+		}
+		returnNumber, ok := payload["return_number"].(string)
+		if !ok || returnNumber == "" {
+			return fmt.Errorf("return approval event is missing return number")
+		}
+		invoiceID, err := uuidValue(payload["original_invoice_id"])
 		if err != nil {
 			return err
 		}
-		if !rows.Next() {
-			rows.Close()
-			return fmt.Errorf("inspected return %s not found", event.AggregateID)
-		}
-		var returnNumber string
-		var invoiceID *uuid.UUID
-		if err := rows.Scan(&returnNumber, &invoiceID); err != nil {
-			rows.Close()
-			return err
-		}
-		if err := rows.Err(); err != nil {
-			rows.Close()
-			return err
-		}
-		rows.Close()
 		if invoiceID == nil {
 			return nil
 		}
 
 		invoiceRows, err := tx.Query(ctx, `
-			SELECT sales_invoices.customer_id,sales_invoices.currency,sales_invoices.total,
-			       sales_invoices.commercial_status,customers.customer_ref
+			SELECT customer_id,currency,total,commercial_status
 			FROM sales_invoices
-			JOIN customers ON customers.id=sales_invoices.customer_id
-			WHERE sales_invoices.id=$1 AND sales_invoices.tenant_id=$2 AND sales_invoices.company_id=$3
-			FOR UPDATE OF sales_invoices`,
+			WHERE id=$1 AND tenant_id=$2 AND company_id=$3
+			FOR UPDATE`,
 			*invoiceID, event.TenantID, event.CompanyID)
 		if err != nil {
 			return err
@@ -58,9 +46,9 @@ func RegisterReturnApprovalHandler(registrar eventbus.HandlerRegistrar, publishe
 			return fmt.Errorf("original invoice %s not found", *invoiceID)
 		}
 		var customerID uuid.UUID
-		var currency, invoiceStatus, customerRef string
+		var currency, invoiceStatus string
 		var invoiceTotal decimal.Decimal
-		if err := invoiceRows.Scan(&customerID, &currency, &invoiceTotal, &invoiceStatus, &customerRef); err != nil {
+		if err := invoiceRows.Scan(&customerID, &currency, &invoiceTotal, &invoiceStatus); err != nil {
 			invoiceRows.Close()
 			return err
 		}
@@ -71,6 +59,13 @@ func RegisterReturnApprovalHandler(registrar eventbus.HandlerRegistrar, publishe
 		invoiceRows.Close()
 		if invoiceStatus != "COMMERCIAL_POSTED" {
 			return fmt.Errorf("original invoice %s is not commercially posted", *invoiceID)
+		}
+		if customerReader == nil {
+			return fmt.Errorf("customer reader is required for return approval")
+		}
+		customerRef, err := customerReader.GetCustomerRef(ctx, tx, event.TenantID, event.CompanyID, customerID)
+		if err != nil {
+			return fmt.Errorf("read customer reference for return: %w", err)
 		}
 
 		creditNumber := "CN-" + returnNumber
@@ -91,34 +86,11 @@ func RegisterReturnApprovalHandler(registrar eventbus.HandlerRegistrar, publishe
 			return nil
 		}
 
-		returnLineRows, err := tx.Query(ctx, `
-			SELECT invoice_line_id,quantity FROM sales_return_lines
-			WHERE return_id=$1 ORDER BY id`, event.AggregateID)
+		requestedLines, err := returnAdjustmentLines(payload["lines"], event.AggregateID)
 		if err != nil {
 			return err
 		}
-		requestedLines := make([]domain.InvoiceAdjustmentLine, 0)
-		for returnLineRows.Next() {
-			var invoiceLineID *uuid.UUID
-			var quantity decimal.Decimal
-			if err := returnLineRows.Scan(&invoiceLineID, &quantity); err != nil {
-				returnLineRows.Close()
-				return err
-			}
-			if invoiceLineID == nil {
-				returnLineRows.Close()
-				return fmt.Errorf("return %s line is not linked to an invoice line", event.AggregateID)
-			}
-			requestedLines = append(requestedLines, domain.InvoiceAdjustmentLine{
-				InvoiceLineID: *invoiceLineID, Quantity: quantity,
-			})
-		}
-		if err := returnLineRows.Err(); err != nil {
-			returnLineRows.Close()
-			return err
-		}
-		returnLineRows.Close()
-		adjustment, err := prepareInvoiceAdjustment(ctx, tx, *invoiceID, event.TenantID, event.CompanyID, requestedLines, true)
+		adjustment, err := prepareInvoiceAdjustment(ctx, tx, orderReader, *invoiceID, event.TenantID, event.CompanyID, requestedLines, true)
 		if err != nil {
 			return err
 		}
@@ -173,15 +145,74 @@ func RegisterReturnApprovalHandler(registrar eventbus.HandlerRegistrar, publishe
 			}
 		}
 		if publisher != nil {
-			payload := adjustment.wirePayload("credit_note_id", creditID, creditNumber, *invoiceID, customerRef, currency)
-			payload["return_id"] = event.AggregateID.String()
+			wirePayload := adjustment.wirePayload("credit_note_id", creditID, creditNumber, *invoiceID, customerRef, currency)
+			wirePayload["return_id"] = event.AggregateID.String()
 			return publisher.PublishWithinTx(ctx, tx, eventbus.Event{
 				Type: "CreditNoteIssued", TenantID: event.TenantID, CompanyID: event.CompanyID, AggregateID: creditID,
-				Payload: payload,
+				Payload: wirePayload,
 			})
 		}
 		return nil
 	})
+}
+
+func uuidValue(value any) (*uuid.UUID, error) {
+	switch typed := value.(type) {
+	case nil:
+		return nil, nil
+	case uuid.UUID:
+		return &typed, nil
+	case *uuid.UUID:
+		return typed, nil
+	case string:
+		if typed == "" {
+			return nil, nil
+		}
+		id, err := uuid.Parse(typed)
+		if err != nil {
+			return nil, fmt.Errorf("parse return invoice id: %w", err)
+		}
+		return &id, nil
+	default:
+		return nil, fmt.Errorf("return approval event has invalid invoice id")
+	}
+}
+
+func returnAdjustmentLines(value any, returnID uuid.UUID) ([]domain.InvoiceAdjustmentLine, error) {
+	var rawLines []map[string]string
+	switch typed := value.(type) {
+	case []map[string]string:
+		rawLines = typed
+	case []any:
+		for _, raw := range typed {
+			line, ok := raw.(map[string]any)
+			if !ok {
+				return nil, fmt.Errorf("return %s event has invalid line", returnID)
+			}
+			normalized := make(map[string]string, len(line))
+			for key, field := range line {
+				if text, ok := field.(string); ok {
+					normalized[key] = text
+				}
+			}
+			rawLines = append(rawLines, normalized)
+		}
+	default:
+		return nil, fmt.Errorf("return %s event is missing lines", returnID)
+	}
+	result := make([]domain.InvoiceAdjustmentLine, 0, len(rawLines))
+	for _, line := range rawLines {
+		id, err := uuid.Parse(line["invoice_line_id"])
+		if err != nil {
+			return nil, fmt.Errorf("return %s line is missing a valid invoice line id: %w", returnID, err)
+		}
+		quantity, err := decimal.NewFromString(line["quantity"])
+		if err != nil {
+			return nil, fmt.Errorf("parse return %s line quantity: %w", returnID, err)
+		}
+		result = append(result, domain.InvoiceAdjustmentLine{InvoiceLineID: id, Quantity: quantity})
+	}
+	return result, nil
 }
 
 func eventAuditMetadata(payload any) (uuid.UUID, string, error) {

@@ -7,7 +7,9 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/osmai4603-collab/sales_backend/internal/modules/customers"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/invoicing"
+	"github.com/osmai4603-collab/sales_backend/internal/modules/orders"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/security"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/db"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/eventbus"
@@ -73,9 +75,9 @@ func TestPostgresReturnWorkflowClosesRowsBetweenStatements(t *testing.T) {
 		t.Fatalf("seed order line: %v", err)
 	}
 	if _, err := rawPool.Exec(ctx, `
-		INSERT INTO sales_invoices(id,tenant_id,company_id,customer_id,invoice_number,commercial_status,accounting_status,currency,subtotal,discount_total,tax_total,total,created_by)
-		VALUES ($1,$2,$3,$4,$5,'COMMERCIAL_POSTED','PENDING','USD',100,10,9,99,$6)`,
-		invoiceID, tenantID, companyID, customerID, uuid.NewString(), userID); err != nil {
+		INSERT INTO sales_invoices(id,tenant_id,company_id,customer_id,order_id,invoice_number,commercial_status,accounting_status,currency,subtotal,discount_total,tax_total,total,created_by)
+		VALUES ($1,$2,$3,$4,$5,$6,'COMMERCIAL_POSTED','PENDING','USD',100,10,9,99,$7)`,
+		invoiceID, tenantID, companyID, customerID, orderID, uuid.NewString(), userID); err != nil {
 		t.Fatalf("seed invoice: %v", err)
 	}
 	if _, err := rawPool.Exec(ctx, `
@@ -86,7 +88,7 @@ func TestPostgresReturnWorkflowClosesRowsBetweenStatements(t *testing.T) {
 	}
 
 	bus := eventbus.New()
-	if err := invoicing.RegisterReturnApprovalHandler(bus, bus, nil); err != nil {
+	if err := invoicing.RegisterReturnApprovalHandler(bus, bus, nil, customers.NewPostgresCustomerReader(), orders.NewPostgresOrderReader()); err != nil {
 		t.Fatalf("register return approval handler: %v", err)
 	}
 	service := NewPostgresReturnsService(unitOfWork, bus, nil)

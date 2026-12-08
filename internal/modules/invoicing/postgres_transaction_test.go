@@ -3,11 +3,13 @@ package invoicing
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/osmai4603-collab/sales_backend/internal/modules/orders"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/security"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/db"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/eventbus"
@@ -58,9 +60,27 @@ func TestPostgresCreateAndPostInvoiceClosesRowsBetweenStatements(t *testing.T) {
 	}
 
 	bus := eventbus.New()
+	if err := orders.RegisterEventListeners(bus); err != nil {
+		t.Fatalf("register order event listeners: %v", err)
+	}
+	if err := bus.RegisterHandler("InvoiceCommercialPosted", func(ctx context.Context, tx db.Tx, event eventbus.Event) error {
+		payload, err := json.Marshal(event.Payload)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `
+			INSERT INTO integration_outbox
+				(source_event_id,event_type,tenant_id,company_id,idempotency_key,ordering_key,payload)
+			VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb)`,
+			event.EventID.String(), event.Type, event.TenantID, event.CompanyID,
+			event.EventID.String(), event.AggregateID.String(), payload)
+		return err
+	}); err != nil {
+		t.Fatalf("register invoice outbox handler: %v", err)
+	}
 	service := NewPostgresInvoicingService(unitOfWork, bus, nil)
 	creatorContext := security.WithContext(ctx, security.AuthContext{
-		UserID: creatorID, TenantID: tenantID, CompanyID: companyID, CorrelationID: uuid.NewString(),
+		UserID: creatorID, TenantID: tenantID, CompanyID: companyID, Roles: []string{"Sales Manager"}, CorrelationID: uuid.NewString(),
 	})
 	invoice, err := service.CreateInvoice(creatorContext, &SalesInvoice{
 		ID: invoiceID, CustomerID: customerID, OrderID: orderID, InvoiceNumber: uuid.NewString(), Currency: "USD",
@@ -73,7 +93,7 @@ func TestPostgresCreateAndPostInvoiceClosesRowsBetweenStatements(t *testing.T) {
 		t.Fatalf("expected creator approval to be rejected, got %v", err)
 	}
 	approverContext := security.WithContext(ctx, security.AuthContext{
-		UserID: approverID, TenantID: tenantID, CompanyID: companyID, CorrelationID: uuid.NewString(),
+		UserID: approverID, TenantID: tenantID, CompanyID: companyID, Roles: []string{"Sales Manager"}, CorrelationID: uuid.NewString(),
 	})
 	if _, err := service.ApproveAndPostInvoice(approverContext, invoice.ID, approverID); err != nil {
 		t.Fatalf("post invoice: %v", err)
