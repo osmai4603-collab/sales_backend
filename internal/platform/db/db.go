@@ -22,6 +22,10 @@ type Pool struct {
 	pool *pgxpool.Pool
 }
 
+func NewUnitOfWork(pool *pgxpool.Pool) UnitOfWork {
+	return &Pool{pool: pool}
+}
+
 func NewPool(ctx context.Context, databaseURL string) (*Pool, error) {
 	config, err := pgxpool.ParseConfig(databaseURL)
 	if err != nil {

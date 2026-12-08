@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/db"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/eventbus"
+	"github.com/shopspring/decimal"
 )
 
 func RegisterEventListeners(registrar eventbus.HandlerRegistrar) error {
@@ -20,9 +21,16 @@ func RegisterEventListeners(registrar eventbus.HandlerRegistrar) error {
 			if err != nil {
 				return err
 			}
+			if err := applyOrderLineUpdates(ctx, tx, event, "delivered_quantity"); err != nil {
+				return err
+			}
+			status, _ := eventPayloadString(event, "fulfillment_status")
+			if status == "" {
+				status = "Partial"
+			}
 			_, err = tx.Exec(ctx, `
-				UPDATE sales_orders SET fulfillment_status='Partial',version=version+1,updated_at=now()
-				WHERE id=$1 AND order_status='Confirmed' AND fulfillment_status<>'Completed'`, orderID)
+				UPDATE sales_orders SET fulfillment_status=$2,version=version+1,updated_at=now()
+				WHERE id=$1 AND order_status='Confirmed'`, orderID, status)
 			return err
 		},
 		"OrderFulfillmentCompleted": func(ctx context.Context, tx db.Tx, event eventbus.Event) error {
@@ -38,6 +46,9 @@ func RegisterEventListeners(registrar eventbus.HandlerRegistrar) error {
 		"InvoiceCommercialPosted": func(ctx context.Context, tx db.Tx, event eventbus.Event) error {
 			orderID, err := eventUUID(event, "order_id")
 			if err != nil {
+				return err
+			}
+			if err := applyOrderLineUpdates(ctx, tx, event, "invoiced_quantity"); err != nil {
 				return err
 			}
 			_, err = tx.Exec(ctx, `
@@ -59,11 +70,18 @@ func RegisterEventListeners(registrar eventbus.HandlerRegistrar) error {
 			return err
 		},
 		"CustomerPaymentRecorded": func(ctx context.Context, tx db.Tx, event eventbus.Event) error {
-			invoiceID, err := eventUUID(event, "invoice_id")
+			orderID, err := eventUUID(event, "order_id")
 			if err != nil {
 				return err
 			}
-			_, err = tx.Exec(ctx, updateOrderPaymentStatusSQL, invoiceID, event.TenantID, event.CompanyID)
+			status, _ := eventPayloadString(event, "payment_status")
+			if status != "Paid" && status != "Partial" {
+				status = "Unpaid"
+			}
+			_, err = tx.Exec(ctx, `
+				UPDATE sales_orders SET payment_status=$2,version=version+1,updated_at=now()
+				WHERE id=$1 AND tenant_id=$3 AND company_id=$4`,
+				orderID, status, event.TenantID, event.CompanyID)
 			return err
 		},
 	}
@@ -75,38 +93,6 @@ func RegisterEventListeners(registrar eventbus.HandlerRegistrar) error {
 	return nil
 }
 
-const updateOrderPaymentStatusSQL = `
-	WITH target_order AS (
-		SELECT order_id
-		FROM sales_invoices
-		WHERE id=$1 AND tenant_id=$2 AND company_id=$3
-	),
-	allocation_totals AS (
-		SELECT invoice_id,sum(allocated_amount) AS allocated_total
-		FROM payment_allocations
-		GROUP BY invoice_id
-	),
-	order_totals AS (
-		SELECT si.order_id,
-		       sum(si.total) AS invoice_total,
-		       sum(coalesce(at.allocated_total,0)) AS allocated_total
-		FROM sales_invoices si
-		JOIN target_order target ON target.order_id=si.order_id
-		LEFT JOIN allocation_totals at ON at.invoice_id=si.id
-		WHERE si.tenant_id=$2 AND si.company_id=$3
-		  AND si.commercial_status='COMMERCIAL_POSTED'
-		GROUP BY si.order_id
-	)
-	UPDATE sales_orders so
-	SET payment_status=CASE
-			WHEN totals.invoice_total>0 AND totals.allocated_total>=totals.invoice_total THEN 'Paid'
-			WHEN totals.allocated_total>0 THEN 'Partial'
-			ELSE 'Unpaid'
-		END,
-		version=version+1,updated_at=now()
-	FROM order_totals totals
-	WHERE so.id=totals.order_id AND so.tenant_id=$2 AND so.company_id=$3`
-
 func eventUUID(event eventbus.Event, key string) (uuid.UUID, error) {
 	payload, ok := event.Payload.(map[string]any)
 	if !ok {
@@ -117,4 +103,66 @@ func eventUUID(event eventbus.Event, key string) (uuid.UUID, error) {
 		return uuid.Nil, fmt.Errorf("event %q requires UUID %q", event.Type, key)
 	}
 	return id, nil
+}
+
+func eventPayloadString(event eventbus.Event, key string) (string, bool) {
+	payload, ok := event.Payload.(map[string]any)
+	if !ok {
+		return "", false
+	}
+	value, ok := payload[key].(string)
+	return value, ok
+}
+
+func applyOrderLineUpdates(ctx context.Context, tx db.Tx, event eventbus.Event, column string) error {
+	payload, ok := event.Payload.(map[string]any)
+	if !ok {
+		return fmt.Errorf("event %q payload must be an object", event.Type)
+	}
+	raw, ok := payload["order_line_updates"]
+	if !ok {
+		return nil
+	}
+
+	var updates []map[string]string
+	switch typed := raw.(type) {
+	case []map[string]string:
+		updates = typed
+	case []any:
+		for _, item := range typed {
+			if update, ok := item.(map[string]any); ok {
+				lineID, lineIDOK := update["order_line_id"].(string)
+				quantity, quantityOK := update["quantity"].(string)
+				if lineIDOK && quantityOK {
+					updates = append(updates, map[string]string{"order_line_id": lineID, "quantity": quantity})
+				}
+			}
+		}
+	default:
+		return fmt.Errorf("event %q has invalid order_line_updates", event.Type)
+	}
+
+	for _, update := range updates {
+		lineID, err := uuid.Parse(update["order_line_id"])
+		if err != nil {
+			return fmt.Errorf("event %q has invalid order line id: %w", event.Type, err)
+		}
+		quantity, err := decimal.NewFromString(update["quantity"])
+		if err != nil {
+			return fmt.Errorf("event %q has invalid line quantity: %w", event.Type, err)
+		}
+		var query string
+		switch column {
+		case "delivered_quantity":
+			query = "UPDATE sales_order_lines SET delivered_quantity=delivered_quantity+$1 WHERE id=$2"
+		case "invoiced_quantity":
+			query = "UPDATE sales_order_lines SET invoiced_quantity=invoiced_quantity+$1 WHERE id=$2"
+		default:
+			return fmt.Errorf("unsupported order line update column %q", column)
+		}
+		if _, err := tx.Exec(ctx, query, quantity, lineID); err != nil {
+			return err
+		}
+	}
+	return nil
 }

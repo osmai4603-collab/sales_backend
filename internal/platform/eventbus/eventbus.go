@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strings"
 	"sync"
 
 	"github.com/google/uuid"
@@ -70,8 +69,6 @@ func (b *OutboxEventBus) PublishWithinTx(ctx context.Context, tx db.Tx, events .
 		if err != nil {
 			return fmt.Errorf("marshal event %q: %w", event.Type, err)
 		}
-		tenant := event.TenantID.String()
-		company := event.CompanyID.String()
 		if event.TenantID == uuid.Nil || event.CompanyID == uuid.Nil {
 			var envelope map[string]any
 			if err := json.Unmarshal(payload, &envelope); err == nil {
@@ -90,33 +87,6 @@ func (b *OutboxEventBus) PublishWithinTx(ctx context.Context, tx db.Tx, events .
 		if event.TenantID == uuid.Nil || event.CompanyID == uuid.Nil {
 			return fmt.Errorf("event %q: tenant_id and company_id are required", event.Type)
 		}
-		tenant = event.TenantID.String()
-		company = event.CompanyID.String()
-		orderingKey := fmt.Sprintf("%s:%s:sales:%s", tenant, company, event.AggregateID)
-		idempotencyKey := fmt.Sprintf("sales:%s:%s:%s:%s:v1", tenant, company, event.Type, event.EventID)
-		wirePayload := payload
-		if isIntegrationEvent(event.Type) {
-			if _, err := tx.Exec(ctx,
-				`INSERT INTO integration_outbox
-			    (source_event_id, event_type, schema_version, tenant_id, company_id, idempotency_key, ordering_key, payload, status, attempt_count, next_attempt_at)
-			 VALUES ($1,$2,'1.0',$3,$4,$5,$6,$7,'PENDING',0,NOW())
-			 ON CONFLICT (source_event_id) DO NOTHING`,
-				event.EventID.String(), event.Type, event.TenantID, event.CompanyID,
-				idempotencyKey, strings.TrimSpace(orderingKey), wirePayload,
-			); err != nil {
-				return fmt.Errorf("insert integration outbox event %q: %w", event.Type, err)
-			}
-		}
 	}
 	return nil
-}
-
-func isIntegrationEvent(eventType string) bool {
-	switch eventType {
-	case "OrderConfirmed", "DeliveryCompleted", "InvoiceCommercialPosted",
-		"CreditNoteIssued", "DebitNoteIssued", "AdvanceReceived":
-		return true
-	default:
-		return false
-	}
 }

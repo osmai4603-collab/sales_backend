@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/audit"
+	accountingintegration "github.com/osmai4603-collab/sales_backend/internal/modules/integration"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/invoicing/internal/domain"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/security"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/db"
@@ -50,10 +51,13 @@ func cloneInvoice(i *SalesInvoice) *SalesInvoice {
 	return &copy
 }
 
-func (s *postgresInvoicingService) CreateInvoice(ctx context.Context, invoice *SalesInvoice, policy string, ordered, delivered, previously map[uuid.UUID]decimal.Decimal) (*SalesInvoice, error) {
+func (s *postgresInvoicingService) CreateInvoice(ctx context.Context, invoice *SalesInvoice, policy string, quantitySnapshots ...map[uuid.UUID]decimal.Decimal) (*SalesInvoice, error) {
 	auth, ok := security.FromContext(ctx)
 	if !ok {
 		return nil, security.ErrUnauthorized
+	}
+	if err := security.NewAuthorizer().Authorize(ctx, "sales.create"); err != nil {
+		return nil, err
 	}
 	if invoice == nil {
 		return nil, ErrInvalidInvoiceLines
@@ -68,6 +72,16 @@ func (s *postgresInvoicingService) CreateInvoice(ctx context.Context, invoice *S
 		if invoice.Lines[i].ID == uuid.Nil {
 			invoice.Lines[i].ID = uuid.New()
 		}
+	}
+	var ordered, delivered, previously map[uuid.UUID]decimal.Decimal
+	if len(quantitySnapshots) > 0 {
+		ordered = quantitySnapshots[0]
+	}
+	if len(quantitySnapshots) > 1 {
+		delivered = quantitySnapshots[1]
+	}
+	if len(quantitySnapshots) > 2 {
+		previously = quantitySnapshots[2]
 	}
 	var result *SalesInvoice
 	err := s.uow.WithinTx(ctx, func(tx db.Tx) error {
@@ -204,6 +218,9 @@ func (s *postgresInvoicingService) ApproveAndPostInvoice(ctx context.Context, id
 	if !ok {
 		return nil, security.ErrUnauthorized
 	}
+	if err := security.NewAuthorizer().Authorize(ctx, "sales.approve"); err != nil {
+		return nil, err
+	}
 	var result *SalesInvoice
 	err := s.uow.WithinTx(ctx, func(tx db.Tx) error {
 		rows, err := tx.Query(ctx, `
@@ -268,11 +285,6 @@ func (s *postgresInvoicingService) ApproveAndPostInvoice(ctx context.Context, id
 			return err
 		}
 		lineRows.Close()
-		for _, line := range invoicedLines {
-			if _, err := tx.Exec(ctx, `UPDATE sales_order_lines SET invoiced_quantity=invoiced_quantity+$1 WHERE id=$2`, line.qty, line.id); err != nil {
-				return err
-			}
-		}
 		if s.audit != nil {
 			if err := s.audit.RecordStateTransition(ctx, tx, audit.TransitionEntry{
 				TenantID: i.TenantID, CompanyID: i.CompanyID, AggregateType: "sales_invoice", AggregateID: id,
@@ -282,10 +294,20 @@ func (s *postgresInvoicingService) ApproveAndPostInvoice(ctx context.Context, id
 			}
 		}
 		if s.bus != nil {
-			payload, err := buildInvoiceWirePayload(ctx, tx, i)
+			payload, err := accountingintegration.BuildInvoiceWirePayload(ctx, tx, i.TenantID, i.CompanyID, i.ID, i.OrderID, i.Currency,
+				i.Subtotal, i.DiscountTotal, i.TaxTotal, i.Total)
 			if err != nil {
 				return err
 			}
+			lineUpdates := make([]map[string]string, 0, len(invoicedLines))
+			for _, line := range invoicedLines {
+				lineUpdates = append(lineUpdates, map[string]string{
+					"order_line_id": line.id.String(),
+					"quantity":      line.qty.String(),
+				})
+			}
+			payload["order_id"] = i.OrderID
+			payload["order_line_updates"] = lineUpdates
 			if err := s.bus.PublishWithinTx(ctx, tx, eventbus.Event{Type: "InvoiceCommercialPosted", TenantID: i.TenantID, CompanyID: i.CompanyID, AggregateID: id, Payload: payload}); err != nil {
 				return err
 			}
@@ -303,6 +325,9 @@ func (s *postgresInvoicingService) IssueCreditNote(ctx context.Context, note *Cr
 	auth, ok := security.FromContext(ctx)
 	if !ok {
 		return nil, security.ErrUnauthorized
+	}
+	if err := security.NewAuthorizer().Authorize(ctx, "sales.modify"); err != nil {
+		return nil, err
 	}
 	if note == nil {
 		return nil, ErrMissingOriginalInvoice
@@ -400,6 +425,9 @@ func (s *postgresInvoicingService) IssueDebitNote(ctx context.Context, note *Deb
 	auth, ok := security.FromContext(ctx)
 	if !ok {
 		return nil, security.ErrUnauthorized
+	}
+	if err := security.NewAuthorizer().Authorize(ctx, "sales.modify"); err != nil {
+		return nil, err
 	}
 	if note == nil || note.OriginalInvoiceID == uuid.Nil || note.Total.LessThanOrEqual(decimal.Zero) {
 		return nil, ErrMissingOriginalInvoice
@@ -502,82 +530,6 @@ func (s *postgresInvoicingService) GetInvoiceSummary(ctx context.Context, id uui
 		return nil, err
 	}
 	return i, nil
-}
-
-func buildInvoiceWirePayload(ctx context.Context, tx db.Tx, invoice *SalesInvoice) (map[string]any, error) {
-	rows, err := tx.Query(ctx, `
-		SELECT customers.customer_ref,sales_invoices.invoice_number,
-		       sales_invoice_lines.id,products.item_ref,products.name,sales_invoice_lines.quantity,
-		       units_of_measure.code,sales_invoice_lines.unit_price,sales_invoice_lines.net_amount,
-		       COALESCE(NULLIF(sales_order_lines.tax_code,''),products.tax_code,''),COALESCE(sales_order_lines.tax_rate,0),
-		       sales_invoice_lines.tax,sales_invoice_lines.discount
-		FROM sales_invoices
-		JOIN customers ON customers.id=sales_invoices.customer_id
-		JOIN sales_invoice_lines ON sales_invoice_lines.invoice_id=sales_invoices.id
-		LEFT JOIN products ON products.id=sales_invoice_lines.product_id
-		LEFT JOIN sales_order_lines ON sales_order_lines.id=sales_invoice_lines.order_line_id
-		LEFT JOIN units_of_measure ON units_of_measure.id=sales_order_lines.uom_id
-		WHERE sales_invoices.id=$1 AND sales_invoices.tenant_id=$2 AND sales_invoices.company_id=$3
-		ORDER BY sales_invoice_lines.id`,
-		invoice.ID, invoice.TenantID, invoice.CompanyID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	lines := make([]map[string]string, 0)
-	taxes := make([]map[string]string, 0)
-	discounts := make([]map[string]string, 0)
-	var customerRef, invoiceNumber string
-	for rows.Next() {
-		var lineID uuid.UUID
-		var itemRef, description, unit, taxCode string
-		var quantity, unitPrice, netAmount, taxRate, taxAmount, discount decimal.Decimal
-		if err := rows.Scan(&customerRef, &invoiceNumber, &lineID, &itemRef, &description, &quantity,
-			&unit, &unitPrice, &netAmount, &taxCode, &taxRate, &taxAmount, &discount); err != nil {
-			return nil, err
-		}
-		if itemRef == "" {
-			return nil, fmt.Errorf("invoice line %s is missing product item_ref", lineID)
-		}
-		if unit == "" {
-			return nil, fmt.Errorf("invoice line %s is missing unit code", lineID)
-		}
-		base := quantity.Mul(unitPrice).Round(4)
-		if !base.Sub(discount).Equal(netAmount) {
-			return nil, fmt.Errorf("invoice line %s has inconsistent net amount", lineID)
-		}
-		if (!taxAmount.IsZero() || !taxRate.IsZero()) && taxCode == "" {
-			return nil, fmt.Errorf("invoice line %s is missing tax_code", lineID)
-		}
-		lines = append(lines, map[string]string{
-			"line_id": lineID.String(), "item_ref": itemRef, "description": description,
-			"quantity": quantity.String(), "unit": unit, "unit_price": unitPrice.String(),
-			"net_amount": base.String(),
-		})
-		if !taxAmount.IsZero() || !taxRate.IsZero() {
-			taxes = append(taxes, map[string]string{
-				"tax_code": taxCode, "rate": taxRate.Div(decimal.NewFromInt(100)).String(), "amount": taxAmount.String(),
-			})
-		}
-		if !discount.IsZero() {
-			discounts = append(discounts, map[string]string{
-				"line_id": lineID.String(), "amount": discount.String(),
-			})
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	if len(lines) == 0 || customerRef == "" || invoiceNumber == "" {
-		return nil, fmt.Errorf("invoice wire payload requires customer, document, and lines")
-	}
-	return map[string]any{
-		"currency": invoice.Currency, "customer_ref": customerRef, "document_id": invoiceNumber,
-		"order_id": invoice.OrderID.String(), "invoice_id": invoice.ID.String(),
-		"lines": lines, "taxes": taxes, "discounts": discounts,
-		"total": invoice.Total.String(), "subtotal": invoice.Subtotal.String(),
-		"discount": invoice.DiscountTotal.String(), "tax": invoice.TaxTotal.String(),
-	}, nil
 }
 
 type preparedAdjustmentLine struct {

@@ -64,3 +64,20 @@
    - عدم اعتماد الوحدات التجارية على تفاصيل `integration` النقلية (`HTTP`/`Outbox`).
 3. **فحص ملكية الجداول (SQL Boundary Check):**  
    التحقق في المراجعة والاختبارات من أن استعلامات كل وحدة لا تشير إلا إلى الجداول المملوكة لها، وأن أي بيانات مطلوبة من وحدة أخرى تُجلب عبر `Public API` الخاصة بها أو تُنسخ محليًا عبر الأحداث (`Read Model`).
+
+### مالكو الجداول المعتمدون
+
+| الوحدة | الجداول المملوكة |
+| :--- | :--- |
+| `customers` | `customers`, `customer_addresses` |
+| `catalog` | `products`, `units_of_measure` |
+| `pricing` | `discount_rules`, `price_lists`, `price_list_items` |
+| `credit` | `credit_limits`, `credit_exposure_snapshots` |
+| `orders` | `sales_orders`, `sales_order_lines`, `order_approvals` |
+| `fulfillment` | `deliveries`, `delivery_lines` |
+| `invoicing` | `sales_invoices`, `sales_invoice_lines`, `credit_notes`, `credit_note_lines`, `debit_notes`, `debit_note_lines` |
+| `payments` | `payments`, `payment_allocations`, `refunds` |
+| `returns` | `sales_returns`, `sales_return_lines` |
+
+الاستثناء الوحيد للتحديثات عبر المعاملات هو تمرير الأوامر بواسطة الأحداث typed والمُرسَلة داخل المعاملة نفسها؛
+في هذه الحالة يحدّث مالك الجدول بياناته ولا يكتب المستهلك في جدول المالك مباشرة.

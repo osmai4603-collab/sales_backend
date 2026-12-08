@@ -10,6 +10,7 @@ import (
 var (
 	ErrNegativeCreditLimit = errors.New("credit limit cannot be negative")
 	ErrLateSnapshot        = errors.New("credit exposure update is late")
+	ErrStaleSnapshot       = errors.New("credit exposure snapshot is stale")
 )
 
 type CreditDecision string
@@ -42,6 +43,21 @@ type CreditEvaluation struct {
 }
 
 type CreditPolicy struct{}
+
+func AcceptSnapshot(current *ExposureSnapshot, next ExposureSnapshot, staleThreshold time.Duration, now func() time.Time) (ExposureSnapshot, error) {
+	if staleThreshold <= 0 {
+		return ExposureSnapshot{}, errors.New("stale threshold must be positive")
+	}
+	if current != nil {
+		if !next.AsOf.After(current.AsOf) || next.SourceSequence <= current.SourceSequence {
+			return ExposureSnapshot{}, ErrLateSnapshot
+		}
+	}
+	if now().Sub(next.AsOf) > staleThreshold {
+		return ExposureSnapshot{}, ErrStaleSnapshot
+	}
+	return next, nil
+}
 
 func (CreditPolicy) Evaluate(limit CreditLimit, snapshot *ExposureSnapshot, newOrderTotal decimal.Decimal, pendingExposure decimal.Decimal, isPrepaid bool, now time.Time) (CreditEvaluation, error) {
 	if limit.Amount.IsNegative() || newOrderTotal.IsNegative() || pendingExposure.IsNegative() {

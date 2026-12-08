@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/osmai4603-collab/sales_backend/internal/modules/integration/reconciler"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/migrate"
 )
 
@@ -59,18 +60,11 @@ func runReconciliation(ctx context.Context) (int64, error) {
 	}
 	defer pool.Close()
 
-	tag, err := pool.Exec(ctx, `
-		UPDATE integration_outbox
-		SET status='PUBLISH_RETRY_WAIT', next_attempt_at=NOW()
-		WHERE status='RECONCILIATION_REQUIRED'`)
+	count, err := reconciler.Reconcile(ctx, pool)
 	if err != nil {
 		return 0, fmt.Errorf("queue reconciliation replay: %w", err)
 	}
-	_, _ = pool.Exec(ctx, `
-		UPDATE accounting_references
-		SET accounting_status='RETRY_WAIT', last_sync_at=NOW()
-		WHERE accounting_status='RECONCILIATION_REQUIRED'`)
-	return tag.RowsAffected(), nil
+	return count, nil
 }
 
 func runDLQReplay(ctx context.Context) (int64, error) {
@@ -84,12 +78,9 @@ func runDLQReplay(ctx context.Context) (int64, error) {
 	}
 	defer pool.Close()
 
-	tag, err := pool.Exec(ctx, `
-		UPDATE integration_outbox
-		SET status='PUBLISH_RETRY_WAIT', attempt_count=0, next_attempt_at=NOW()
-		WHERE status='DLQ'`)
+	count, err := reconciler.ReplayDLQ(ctx, pool)
 	if err != nil {
 		return 0, fmt.Errorf("queue DLQ replay: %w", err)
 	}
-	return tag.RowsAffected(), nil
+	return count, nil
 }

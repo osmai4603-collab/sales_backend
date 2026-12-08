@@ -54,7 +54,7 @@
 | **الأمان وفصل المهام (`Security, RBAC, SoD, Tenant Isolation`)** | `Explicit` | `docs/analysis/14-security.md` | فرض RBAC على كل عملية، SoD على الاعتمادات، وعزل `tenant_id`/`company_id` | `JWTClaimsMiddleware` و`security.Authorizer` و`audit_logs` | `Authorize` غائب في ~90% من مسارات API (`ARCH-002`)؛ وحدات الذاكرة تفتقر لعزل المستأجرين (`ARCH-003`) | عالية |
 | **الاعتمادية والتكامل غير المتزامن (`Reliability & Availability`)** | `Explicit` | `SALES_BACKEND_ARCHITECTURE_AND_INTEGRATION_SPEC_V1.md` | استمرار البيع عند توقف المحاسبة عبر `Transactional Outbox` ومنع التكرار | جدول `integration_outbox`، `FOR UPDATE SKIP LOCKED`، `idempotency_key`، `ordering_key` | منطق الـ Worker مكدس في `cmd/worker/main.go` مع خطر انتهاء مهلة القفل `60s` قبل إتمام دفعة `25` حدثاً (`ARCH-005`, `ARCH-008`) | عالية |
 | **القابلية للاختبار (`Testability`)** | `Explicit` | `IMPLEMENTATION_PLAN_V1.md` | اختبار كل وحدة عبر واجهتها العامة وعزل `domain/` | حزم `domain/` نقية وقابلة للاختبار بمعزل عن DB | تضخم محولات Postgres بـ SQL عابر للوحدات يجعل اختبار العزل مستحيلاً دون قاعدة بيانات كاملة (`ARCH-007`) | عالية |
-| **الأداء وقابلية التوسع (`Performance & Scalability`)** | `Unknown` | — | لا توجد أهداف زمن استجابة (`SLO/SLA`) أو أحجام حركة معلنة | وجود `pgxpool` (`MaxConns=20`) و`FOR UPDATE SKIP LOCKED` | `syncCreditExposure` ينفذ استدعاءات HTTP متسلسلة لكل عميل نشط كل دقيقة دون سقف أو تزامن محكوم (`ARCH-008`) | متوسطة |
+| **الأداء وقابلية التوسع (`Performance & Scalability`)** | `Unknown` | — | لا توجد أهداف زمن استجابة (`SLO/SLA`) أو أحجام حركة معلنة | وجود `pgxpool` (`MaxConns=20`) و`FOR UPDATE SKIP LOCKED` | `ARCH-008` عولج بصفحات مزامنة ائتمان محدودة، وتزامن أقصاه خمسة، ومهلة كلية للدورة؛ يلزم تحقق التشغيل بعد النشر | متوسطة |
 
 ---
 
@@ -158,16 +158,16 @@
 - **تصنيف الدليل:** `Confirmed finding`
 - **الخطورة (`Severity`):** `Critical`
 - **الثقة (`Confidence`):** `High` — تم التحقق بـ `grep -rn "Authorize("` على المستودع بأكمله.
-- **حالة دورة الحياة:** `Open`
+- **حالة دورة الحياة:** `Mitigated in code; deployment verification pending`
 - **الاحتمالية (`Likelihood`):** `5` — أي مستخدم مصادق بـ JWT صالح (بغض النظر عن دوره) يمكنه استدعاء نقاط النهاية غير المحمية في التشغيل العادي.
 - **الأثر (`Impact`):** `5` — خرق مباشر للضوابط المالية والأمنية (`BR-SEC-01`, `BR-SEC-03`, `BR-SEC-04`)، وإمكانية إنشاء/اعتماد فواتير أو مرتجعات أو إشعارات دائنة من أدوار غير مخولة.
 - **مؤشر المخاطرة (`Risk Index`):** `25` (`Critical`)
 - **نطاق التأثير (`Blast Radius`):** جميع العمليات التجارية والمالية عبر HTTP API.
 - **جهد الإصلاح:** `S` — إضافة Middleware أو فحص `security.Authorizer().Authorize` عند كل مسار/عملية.
-- **حالة التحقق:** `Static evidence only`
+- **حالة التحقق:** `HTTP authorization tests with signed JWTs and invoice-service authorization tests pass`
 - **المكونات المتأثرة:** `cmd/api/main.go`, `internal/modules/{customers,catalog,pricing,quotations,orders,fulfillment,invoicing,payments,returns}`.
 - **الحدود المتأثرة:** `Security & Trust Boundaries`، `Authorization Responsibility`.
-- **الحالة المرصودة (حقائق):**
+- **الحالة المرصودة عند إعداد التقرير (قبل المعالجة):**
   1. `security.JWTClaimsMiddleware` (`cmd/api/main.go:59`) يتحقق فقط من صحة توقيع JWT ووجود `user_id`, `tenant_id`, `company_id`.
   2. استدعاء `Authorize(ctx, permission)` موجود **فقط في موضعين**: `cmd/api/main.go:563` (لتقارير `sales.read`) و`orders/internal/adapters/postgres/service.go:483` (`sales.approve` داخل `ApproveOrder`).
   3. جميع المسارات الأخرى في `cmd/api/main.go:101-500` (إنشاء/تعديل عملاء، منتجات، تسعير، عروض، إنشاء/تأكيد/إلغاء أوامر، تسليمات، إنشاء/اعتماد فواتير، إشعارات دائنة/مدينة، مدفوعات، دفعات مقدمة، استردادات، طلب/اعتماد/رفض مرتجعات) **لا تستدعي `Authorize` مطلقاً**.
@@ -175,7 +175,8 @@
 - **الأدلة المضادة المدروسة:** يوجد `security_test.go` يختبر `Authorizer` في العزلة، مما يعطي انطباعاً بوجود RBAC، لكنه غير موصول بمسارات التنفيذ الفعلية باستثناء موضعين.
 - **سيناريو الفشل / التغيير:** مستخدم بدور `Sales Auditor` (المفترض أن يكون للقراءة فقط حسب `security.go:54-59`) يرسل `POST /api/v1/invoices/{id}/approve` أو `POST /api/v1/credit-notes` ويتم تنفيذ العملية بنجاح وإرسالها للمحاسبة.
 - **التوصية:** فرض `Authorize(ctx, permission)` بشكل إلزامي على مستوى طبقة التوجيه في `cmd/api` (أو عبر Decorator/Middleware لكل مسار) وأيضاً داخل طبقة التطبيق لكل وحدة، بحيث يكون الرفض الافتراضي (`Deny-by-Default`) هو القاعدة.
-- **معايير التحقق:** اختبارات HTTP تكاملية لكل مسار تتحقق من عودة `403 Forbidden` للأدوار غير المخولة (مثل `Sales Auditor` و`Cashier` و`Integration Operator`) على عمليات الكتابة والاعتماد.
+- **معايير التحقق:** اختبارات HTTP لكل مسار تتحقق من عودة `403 Forbidden` للأدوار غير المخولة (مثل `Sales Auditor` و`Cashier` و`Integration Operator`) على عمليات الكتابة والاعتماد. اجتازت الاختبارات هذه المعايير للمسارات الحالية.
+- **سجل المعالجة:** رُبطت مسارات `/api/v1` الثلاثون بصلاحية محددة، وتمنع اختبارات HTTP كل دور من الأدوار المقيدة من تنفيذ مسارات الكتابة. أضيف فحص داخل طبقة خدمة الفواتير للإنشاء والاعتماد والترحيل والإشعارات الدائنة والمدينة. يلزم التحقق بعد النشر على بيئة التشغيل.
 
 ---
 
@@ -305,6 +306,13 @@
 - **التوصية:** نقل منطق الـ Use Cases إلى `internal/application/` عبر واجهات مستودعات (`Repository Ports`)، وإزالة النسخ المكررة في الذاكرة لصالح اختبارات وحدة ضد `Mock/Stub Repositories`، ودمج `internal/credit` في `internal/modules/credit`.
 - **معايير التحقق:** خلو محولات Postgres من حسابات المجال المعقدة، وعدم وجود تنفيذين متباينين لنفس واجهة الخدمة.
 
+#### تحديث المعالجة المعمارية
+
+- تم إنشاء حزم `internal/application/` ومنافذ مستودعات استخدام حقيقية لوحدات `orders`, `fulfillment`, `invoicing`, `payments`, `returns`, و`credit`.
+- تم توحيد حساب أسعار الطلبات والإضافات والضريبة في `CalculatePricing` واستخدامه من مسار الذاكرة ومسار Postgres.
+- تم توحيد التحقق من لقطات التعرض الائتماني في طبقة domain/application الخاصة بوحدة `credit`، مع إبقاء حزمة `internal/credit` كواجهة توافقية فقط.
+- تبقى إزالة ازدواجية نماذج الخدمة بالكامل واستبدال PostgreSQL adapters بالrepository adapters أعمالاً بنطاق انتقال طويل؛ وقد تم تقليل تباين منطق المجال دون الادعاء بإغلاق كامل الملاحظة.
+
 ---
 
 ### ARCH-008 — مخاطر التزامن وتضخم المعاملات في `EventBus` و`cmd/worker`
@@ -312,22 +320,22 @@
 - **تصنيف الدليل:** `Strong inference`
 - **الخطورة (`Severity`):** `Medium`
 - **الثقة (`Confidence`):** `High` — مبني على قراءة `eventbus.go` و`cmd/worker/main.go`.
-- **حالة دورة الحياة:** `Open`
+- **حالة دورة الحياة:** `Mitigated in code; deployment verification pending`
 - **الاحتمالية (`Likelihood`):** `3` — عند ارتفاع حجم الأحداث أو بطء `accountant_integration` أو تعطل `sales_reporting`.
 - **الأثر (`Impact`):** `4` — فشل المعاملات التجارية الأساسية بسبب فشل مستمعات ثانوية، أو تكرار إرسال أحداث Outbox، أو اختناق `creditSyncLoop`.
 - **مؤشر المخاطرة (`Risk Index`):** `12` (`High` triage band — المصنف `Medium` لارتباطه بحجم التشغيل).
 - **نطاق التأثير (`Blast Radius`):** موثوقية المعاملات التجارية وعامل الخلفية.
 - **جهد الإصلاح:** `M`
-- **حالة التحقق:** `Static evidence only`
-- **المكونات المتأثرة:** `internal/platform/eventbus/eventbus.go`, `cmd/worker/main.go`, `internal/modules/sales_reporting/doc.go`.
+- **حالة التحقق:** اختبارات وحدات مركزة ناجحة؛ تطبيق الهجرة والتحقق التشغيلي ما زالا معلقين.
+- **المكونات المتأثرة:** `internal/platform/eventbus/eventbus.go`, `cmd/worker/main.go`, `internal/modules/customers/active_scope.go`, `internal/modules/integration/reconciler/worker.go`, `internal/modules/sales_reporting/doc.go`, `migrations/0015_sales_reporting_outbox.sql`, `migrations/0016_customers_active_scope.sql`.
 - **الحالة المرصودة (حقائق):**
-  1. `OutboxEventBus.PublishWithinTx` (`eventbus.go:64-68`) ينفذ جميع `handlers` (`sales_reporting` و`orders` و`invoicing`) **بشكل متزامن داخل نفس معاملة DB** للعملية الأصلية؛ أي خطأ في إسقاط تقرير (`sales_reporting`) يوقف اعتماد فاتورة أو تسليم طلب!
-  2. `cmd/worker/main.go:84-125`: `publishDue` يحجز `25` حدثاً بتحديث `next_attempt_at = NOW() + 60 seconds`، ثم يعالجها **بالتسلسل** بمهلة HTTP `15s` لكل حدث (`25 × 15s = 375s > 60s`). عند بطء الشبكة، تنتهي مهلة الـ 60 ثانية ويعيد عامل آخر سحب نفس الأحداث!
-  3. `cmd/worker/main.go:530-578`: `syncCreditExposure` يستدعي HTTP لكل عميل نشط بالتسلسل كل دقيقة دون `limit/pagination` أو حد أقصى للوقت الكلي.
-- **الأدلة المضادة المدروسة:** تنفيذ `orders` و`invoicing` داخل نفس المعاملة يضمن الاتساق الفوري (`Strong Consistency`)، لكنه غير مبرر لـ `sales_reporting` (Read Model) الذي يمكن تحديثه لاحقاً عبر Outbox أو بشكل غير متزامن.
-- **سيناريو الفشل / التغيير:** ارتفاع زمن استجابة `accountant_integration` إلى 5 ثوانٍ لدفعة من 25 حدثاً يستغرق 125 ثانية، مما يتجاوز قفل `60s` ويؤدي لتكرار الإرسال والمنافسة على صفوف `accounting_references`.
-- **التوصية:** تقليل حجم الدفعة أو زيادة مدة الحجز/تحديد سقف زمني للدفعة في `publishDue`، وإعادة استخدام `http.Client` واحد، وفصل تحديثات `sales_reporting` عن فشل المعاملة التجارية الأساسية (أو معالجتها عبر Outbox مستقل)، وإضافة تزامن محكوم (`Worker Pool`) ومهلة إجمالية في `syncCreditExposure`.
-- **معايير التحقق:** محاكاة بطء الشبكة في اختبار العامل والتأكد من عدم تجاوز مدة الحجز، وفصل فشل `sales_reporting` عن تراجع معاملة الفاتورة.
+  1. ما زال `OutboxEventBus.PublishWithinTx` ينفذ معالجات المجال المتزامنة داخل معاملة العملية الأصلية، لكن معالج `sales_reporting` أصبح يسجل الحدث في `sales_reporting_outbox` فقط؛ تنفيذ الإسقاط وإعادة محاولته يجريان في عامل مستقل، فلا يعود فشل الإسقاط نفسه سبباً لتراجع معاملة البيع.
+  2. `publishDue` يحجز ثلاث أحداث كحد أقصى بمهلة دفعة `60s` وحجز `90s` لكل حدث، ويعيد استخدام عميل HTTP بمهلة `15s`. اختبار بطء HTTP يؤكد توقف الدفعة عند انتهاء المهلة قبل انتهاء الحجز.
+  3. أعيد تشغيل مزامنة `syncCreditExposure` دورياً مع ترقيم صفحات لمراجع العملاء (100 لكل صفحة)، وبحد أقصى خمسة طلبات متزامنة ومهلة كلية قدرها `2m`، مع إعادة استخدام عميل HTTP محدد المهلة. الاستعلام عن مراجع العملاء يمر عبر وحدة `customers` بدلاً من وصول العامل المباشر إلى جدولها.
+- **الأدلة المضادة المدروسة:** يظل تنفيذ معالجات `orders` و`invoicing` ضمن المعاملة ضرورياً للاتساق التجاري. كما أن تسجيل حدث الإسقاط في جدول Outbox يظل جزءاً من المعاملة لضمان عدم فقد الحدث، لكن أخطاء تطبيق Read Model وإعادة محاولته لا تعطل تلك المعاملة.
+- **سيناريو الفشل / التغيير:** إذا استغرق كل طلب HTTP `15s`، فلا تتجاوز الدفعة المتسلسلة `45s` كحد نظري، ويوقفها سقف `60s` قبل انتهاء الحجز عند `90s`؛ ويعاد حدث الإسقاط المتعذر حتى عشر محاولات قبل وضعه في `DEAD_LETTER`.
+- **التوصية:** نشر الهجرتين `0015_sales_reporting_outbox.sql` و`0016_customers_active_scope.sql` والتحقق من العاملين في بيئة PostgreSQL.
+- **معايير التحقق:** اختبارات الوحدات لـ `sales_reporting` و`integration/reconciler` و`cmd/worker` ناجحة؛ اختبارات HTTP بطيئة تثبت احترام مهلة الدفعة وحدود التزامن والمهلة الكلية. يلزم اختبار نشر للهجرة وتشغيل العامل ضد PostgreSQL قبل إغلاق الملاحظة نهائياً.
 
 ---
 

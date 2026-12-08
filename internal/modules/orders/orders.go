@@ -7,9 +7,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/audit"
 	postgresadapter "github.com/osmai4603-collab/sales_backend/internal/modules/orders/internal/adapters/postgres"
+	orderapplication "github.com/osmai4603-collab/sales_backend/internal/modules/orders/internal/application"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/orders/internal/domain"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/db"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/eventbus"
+	"github.com/shopspring/decimal"
 )
 
 type OrderStatus = domain.OrderStatus
@@ -77,11 +79,14 @@ func (s *orderService) CreateOrder(_ context.Context, order *SalesOrder) (*Sales
 	if order == nil {
 		return nil, ErrEmptyOrInvalidOrder
 	}
-	created, err := domain.NewSalesOrder(order.ID, order.TenantID, order.CompanyID, order.CustomerID, order.OrderNumber, order.Currency, order.InvoicingPolicy, order.Lines)
+	created, err := (&orderapplication.CreateInput{
+		Order:              order,
+		MaximumDiscountPct: decimal.NewFromInt(100),
+		RequestedBy:        uuid.Nil,
+	}).Prepare()
 	if err != nil {
 		return nil, err
 	}
-	created.Subtotal, created.DiscountTotal, created.TaxTotal, created.Total = order.Subtotal, order.DiscountTotal, order.TaxTotal, order.Total
 	created.Approvals = append([]OrderApproval(nil), order.Approvals...)
 	if len(created.Approvals) > 0 {
 		created.OrderStatus = Pending

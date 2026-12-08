@@ -10,13 +10,14 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/osmai4603-collab/sales_backend/internal/modules/security"
 )
 
 var httpRequests atomic.Uint64
 var httpErrors atomic.Uint64
 
 type FieldMap map[string]any
+
+type TenantExtractor func(*http.Request) (tenantID, companyID string, ok bool)
 
 func StructuredLog(event string, fields FieldMap) {
 	record := FieldMap{"event": event, "timestamp": time.Now().UTC().Format(time.RFC3339Nano)}
@@ -29,6 +30,16 @@ func StructuredLog(event string, fields FieldMap) {
 }
 
 func CorrelationMiddleware(next http.Handler) http.Handler {
+	return correlationMiddleware(next, nil)
+}
+
+func CorrelationMiddlewareWithTenantExtractor(extract TenantExtractor) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return correlationMiddleware(next, extract)
+	}
+}
+
+func correlationMiddleware(next http.Handler, extract TenantExtractor) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		correlationID := strings.TrimSpace(r.Header.Get("X-Correlation-ID"))
 		if correlationID == "" {
@@ -52,10 +63,13 @@ func CorrelationMiddleware(next http.Handler) http.Handler {
 			"status":         recorder.status,
 			"duration_ms":    duration.Milliseconds(),
 		}
-		if auth, ok := security.FromContext(r.Context()); ok {
-			fields["tenant_id"] = auth.TenantID.String()
-			fields["company_id"] = auth.CompanyID.String()
-			fields["event_id"] = correlationID
+		if extract != nil {
+			tenantID, companyID, ok := extract(r)
+			if ok {
+				fields["tenant_id"] = tenantID
+				fields["company_id"] = companyID
+				fields["event_id"] = correlationID
+			}
 		}
 		StructuredLog("http_request", fields)
 	})

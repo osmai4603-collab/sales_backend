@@ -36,7 +36,7 @@ func cloneReturn(r *SalesReturn) *SalesReturn {
 	return &copy
 }
 
-func (s *postgresReturnsService) RequestReturn(ctx context.Context, ret *SalesReturn, returnable, previous map[uuid.UUID]decimal.Decimal) (*SalesReturn, error) {
+func (s *postgresReturnsService) RequestReturn(ctx context.Context, ret *SalesReturn, quantitySnapshots ...map[uuid.UUID]decimal.Decimal) (*SalesReturn, error) {
 	auth, ok := security.FromContext(ctx)
 	if !ok {
 		return nil, security.ErrUnauthorized

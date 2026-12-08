@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/audit"
 	postgresadapter "github.com/osmai4603-collab/sales_backend/internal/modules/returns/internal/adapters/postgres"
+	returnapplication "github.com/osmai4603-collab/sales_backend/internal/modules/returns/internal/application"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/returns/internal/domain"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/db"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/eventbus"
@@ -23,7 +24,7 @@ var (
 )
 
 type ReturnsService interface {
-	RequestReturn(ctx context.Context, ret *SalesReturn, returnable, previous map[uuid.UUID]decimal.Decimal) (*SalesReturn, error)
+	RequestReturn(ctx context.Context, ret *SalesReturn, quantitySnapshots ...map[uuid.UUID]decimal.Decimal) (*SalesReturn, error)
 	ApproveReturn(ctx context.Context, id uuid.UUID) (*SalesReturn, error)
 	InspectReturn(ctx context.Context, id uuid.UUID) (*SalesReturn, error)
 	CompleteReturn(ctx context.Context, id uuid.UUID) (*SalesReturn, error)
@@ -43,8 +44,15 @@ func NewReturnsService() ReturnsService {
 func NewPostgresReturnsService(uow db.UnitOfWork, bus eventbus.EventBus, recorder audit.AuditRecorder) ReturnsService {
 	return postgresadapter.NewService(uow, bus, recorder)
 }
-func (s *returnsService) RequestReturn(_ context.Context, ret *SalesReturn, returnable, previous map[uuid.UUID]decimal.Decimal) (*SalesReturn, error) {
-	created, err := domain.NewSalesReturn(ret.ID, ret.TenantID, ret.CompanyID, ret.OriginalInvoiceID, ret.DeliveryID, ret.ReturnNumber, ret.Reason, ret.Lines, returnable, previous)
+func (s *returnsService) RequestReturn(_ context.Context, ret *SalesReturn, quantitySnapshots ...map[uuid.UUID]decimal.Decimal) (*SalesReturn, error) {
+	returnable, previous := make(map[uuid.UUID]decimal.Decimal), make(map[uuid.UUID]decimal.Decimal)
+	if len(quantitySnapshots) > 0 {
+		returnable = quantitySnapshots[0]
+	}
+	if len(quantitySnapshots) > 1 {
+		previous = quantitySnapshots[1]
+	}
+	created, err := (returnapplication.ReturnUseCase{}).Create(ret, returnable, previous)
 	if err != nil {
 		return nil, err
 	}

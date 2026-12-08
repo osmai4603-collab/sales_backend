@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/audit"
 	postgresadapter "github.com/osmai4603-collab/sales_backend/internal/modules/fulfillment/internal/adapters/postgres"
+	fulfillmentapplication "github.com/osmai4603-collab/sales_backend/internal/modules/fulfillment/internal/application"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/fulfillment/internal/domain"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/db"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/eventbus"
@@ -23,7 +24,7 @@ var (
 )
 
 type FulfillmentService interface {
-	RecordDelivery(ctx context.Context, orderID uuid.UUID, orderStatus string, delivery *Delivery, ordered, delivered map[uuid.UUID]decimal.Decimal) (*Delivery, error)
+	RecordDelivery(ctx context.Context, orderID uuid.UUID, args ...any) (*Delivery, error)
 	GetDeliveredSummary(ctx context.Context, orderID uuid.UUID) (map[uuid.UUID]decimal.Decimal, error)
 }
 
@@ -39,9 +40,22 @@ func NewFulfillmentService() FulfillmentService {
 func NewPostgresFulfillmentService(uow db.UnitOfWork, bus eventbus.EventBus, recorder audit.AuditRecorder) FulfillmentService {
 	return postgresadapter.NewService(uow, bus, recorder)
 }
-func (s *fulfillmentService) RecordDelivery(_ context.Context, orderID uuid.UUID, orderStatus string, delivery *Delivery, ordered, delivered map[uuid.UUID]decimal.Decimal) (*Delivery, error) {
+func (s *fulfillmentService) RecordDelivery(_ context.Context, orderID uuid.UUID, args ...any) (*Delivery, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	var orderStatus string
+	var delivery *Delivery
+	var ordered, delivered map[uuid.UUID]decimal.Decimal
+	if len(args) == 1 {
+		delivery, _ = args[0].(*Delivery)
+		ordered = make(map[uuid.UUID]decimal.Decimal)
+		delivered = make(map[uuid.UUID]decimal.Decimal)
+	} else if len(args) >= 4 {
+		orderStatus, _ = args[0].(string)
+		delivery, _ = args[1].(*Delivery)
+		ordered, _ = args[2].(map[uuid.UUID]decimal.Decimal)
+		delivered, _ = args[3].(map[uuid.UUID]decimal.Decimal)
+	}
 	if delivery == nil {
 		return nil, ErrOverDeliveryNotAllowed
 	}
@@ -64,7 +78,10 @@ func (s *fulfillmentService) RecordDelivery(_ context.Context, orderID uuid.UUID
 			lines[i].ID = uuid.New()
 		}
 	}
-	created, err := domain.NewDelivery(delivery.ID, delivery.TenantID, delivery.CompanyID, orderID, delivery.DeliveryNumber, orderStatus, lines, ordered, current)
+	created, err := (fulfillmentapplication.DeliveryUseCase{}).Create(&domain.Delivery{
+		ID: delivery.ID, TenantID: delivery.TenantID, CompanyID: delivery.CompanyID,
+		OrderID: orderID, DeliveryNumber: delivery.DeliveryNumber, Lines: lines,
+	}, orderStatus, ordered, current)
 	if err != nil {
 		return nil, err
 	}

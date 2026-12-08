@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/audit"
 	postgresadapter "github.com/osmai4603-collab/sales_backend/internal/modules/payments/internal/adapters/postgres"
+	paymentapplication "github.com/osmai4603-collab/sales_backend/internal/modules/payments/internal/application"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/payments/internal/domain"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/db"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/eventbus"
@@ -75,7 +76,7 @@ func (s *paymentService) record(payment *Payment) (*Payment, error) {
 	if existing, ok := s.idempotency[payment.IdempotencyKey]; ok {
 		return clonePayment(existing), nil
 	}
-	created, err := domain.NewPayment(payment.ID, payment.TenantID, payment.CompanyID, payment.CustomerID, payment.PaymentType, payment.Amount, payment.Currency, payment.IdempotencyKey)
+	created, err := (paymentapplication.PaymentUseCase{}).Create(payment)
 	if err != nil {
 		return nil, err
 	}

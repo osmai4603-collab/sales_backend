@@ -13,13 +13,15 @@ import (
 )
 
 type projectionTx struct {
-	query string
-	args  []any
+	query      string
+	args       []any
+	statements []string
 }
 
 func (tx *projectionTx) Exec(_ context.Context, query string, args ...any) (pgconn.CommandTag, error) {
 	tx.query = query
 	tx.args = args
+	tx.statements = append(tx.statements, query)
 	return pgconn.NewCommandTag("INSERT 0 1"), nil
 }
 func (*projectionTx) Query(context.Context, string, ...any) (pgx.Rows, error) {
@@ -47,22 +49,63 @@ func TestProjectionMetricsRejectInvalidFinancialDecimals(t *testing.T) {
 	}
 }
 
-func TestProjectionHandlerIsIdempotentByEventID(t *testing.T) {
+func TestApplyProjectionTxIsIdempotentByEventID(t *testing.T) {
 	tx := &projectionTx{}
 	eventID, tenantID, companyID, aggregateID := uuid.New(), uuid.New(), uuid.New(), uuid.New()
-	err := projectionHandler(context.Background(), tx, eventbus.Event{
-		EventID: eventID, Type: "InvoiceCommercialPosted", TenantID: tenantID,
-		CompanyID: companyID, AggregateID: aggregateID,
-		Payload: map[string]string{"total": "10.2500"},
+	err := applyProjectionTx(context.Background(), tx, ProjectionEvent{
+		EventID: eventID, EventType: "InvoiceCommercialPosted", TenantID: tenantID,
+		CompanyID: companyID, AggregateID: aggregateID, Payload: []byte(`{"total":"10.2500"}`),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(tx.query, "ON CONFLICT (event_id) DO NOTHING") {
-		t.Fatalf("projection insert is not idempotent: %s", tx.query)
+	statements := strings.Join(tx.statements, "\n")
+	if !strings.Contains(statements, "ON CONFLICT (event_id) DO NOTHING") ||
+		!strings.Contains(statements, "INSERT INTO sales_report_projections") {
+		t.Fatalf("projection insert is not idempotent: %s", statements)
 	}
 	if tx.args[0] != eventID || tx.args[4] != aggregateID || tx.args[6] != "10.25" {
 		t.Fatalf("unexpected projection args: %#v", tx.args)
+	}
+}
+
+type projectionRegistrar struct {
+	handlers map[string]eventbus.Handler
+}
+
+func (registrar *projectionRegistrar) RegisterHandler(eventType string, handler eventbus.Handler) error {
+	if registrar.handlers == nil {
+		registrar.handlers = make(map[string]eventbus.Handler)
+	}
+	registrar.handlers[eventType] = handler
+	return nil
+}
+
+func TestProjectionHandlersEnqueueInsteadOfProjectingInBusinessTransaction(t *testing.T) {
+	registrar := &projectionRegistrar{}
+	if err := RegisterProjectionHandlers(registrar); err != nil {
+		t.Fatal(err)
+	}
+	tx := &projectionTx{}
+	event := eventbus.Event{
+		EventID: uuid.New(), Type: "InvoiceCommercialPosted", TenantID: uuid.New(),
+		CompanyID: uuid.New(), AggregateID: uuid.New(), Payload: map[string]string{"total": "10.25"},
+	}
+	handler := registrar.handlers[event.Type]
+	if handler == nil {
+		t.Fatalf("no handler registered for %s", event.Type)
+	}
+	if err := handler(context.Background(), tx, event); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(tx.query, "INSERT INTO sales_reporting_outbox") {
+		t.Fatalf("handler did not enqueue the reporting event: %s", tx.query)
+	}
+	if strings.Contains(tx.query, "sales_report_projections") {
+		t.Fatalf("handler applied the projection in the business transaction: %s", tx.query)
+	}
+	if tx.args[0] != event.EventID || tx.args[1] != event.Type {
+		t.Fatalf("unexpected outbox args: %#v", tx.args)
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	creditapplication "github.com/osmai4603-collab/sales_backend/internal/modules/credit/internal/application"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/credit/internal/domain"
 	"github.com/shopspring/decimal"
 )
@@ -41,7 +42,12 @@ const (
 var (
 	ErrNegativeCreditLimit = domain.ErrNegativeCreditLimit
 	ErrLateSnapshot        = domain.ErrLateSnapshot
+	ErrStaleSnapshot       = domain.ErrStaleSnapshot
 )
+
+func AcceptSnapshot(current *ExposureSnapshot, next ExposureSnapshot, staleThreshold time.Duration, now func() time.Time) (ExposureSnapshot, error) {
+	return creditapplication.AcceptSnapshot(current, next, staleThreshold, now)
+}
 
 type CreditEvaluator interface {
 	EvaluateOrderCredit(limit CreditLimit, snapshot *ExposureSnapshot, newOrderTotal decimal.Decimal, pendingExposure decimal.Decimal, isPrepaid bool, now time.Time) (CreditEvaluation, error)

@@ -1,4 +1,4 @@
-// Package sales_reporting owns sales read models and reporting queries.
+// Package sales_reporting owns asynchronous sales read models and reporting queries.
 package sales_reporting
 
 import (
@@ -6,6 +6,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -183,6 +185,13 @@ func ApplyProjection(ctx context.Context, pool *pgxpool.Pool, event ProjectionEv
 		return err
 	}
 	defer tx.Rollback(ctx)
+	if err := applyProjectionTx(ctx, tx, event); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func applyProjectionTx(ctx context.Context, tx db.Tx, event ProjectionEvent) error {
 	tag, err := tx.Exec(ctx, `
 		INSERT INTO processed_reporting_events (event_id)
 		VALUES ($1) ON CONFLICT (event_id) DO NOTHING`, event.EventID)
@@ -190,7 +199,7 @@ func ApplyProjection(ctx context.Context, pool *pgxpool.Pool, event ProjectionEv
 		return err
 	}
 	if tag.RowsAffected() == 0 {
-		return tx.Commit(ctx)
+		return nil
 	}
 	amount, quantity, status, err := projectionMetrics(event.Payload)
 	if err != nil {
@@ -205,28 +214,10 @@ func ApplyProjection(ctx context.Context, pool *pgxpool.Pool, event ProjectionEv
 	if err != nil {
 		return err
 	}
-	return tx.Commit(ctx)
-}
-
-func RegisterProjectionHandlers(registrar eventbus.HandlerRegistrar) error {
-	if registrar == nil {
-		return fmt.Errorf("event handler registrar is required")
-	}
-	eventTypes := []string{
-		"OrderConfirmed", "DeliveryRecorded", "DeliveryCompleted", "OrderFulfillmentCompleted",
-		"InvoiceCommercialPosted", "CustomerPaymentRecorded", "AdvanceReceived", "SalesRefundIssued",
-		"CreditNoteIssued", "DebitNoteIssued", "ReturnApproved", "ReturnInspected", "ReturnCompleted",
-		"ReturnRejected",
-	}
-	for _, eventType := range eventTypes {
-		if err := registrar.RegisterHandler(eventType, projectionHandler); err != nil {
-			return fmt.Errorf("register reporting projection for %s: %w", eventType, err)
-		}
-	}
 	return nil
 }
 
-func projectionHandler(ctx context.Context, tx db.Tx, event eventbus.Event) error {
+func enqueueProjectionHandler(ctx context.Context, tx db.Tx, event eventbus.Event) error {
 	if event.EventID == uuid.Nil || event.TenantID == uuid.Nil || event.CompanyID == uuid.Nil {
 		return fmt.Errorf("reporting event scope is incomplete")
 	}
@@ -234,24 +225,122 @@ func projectionHandler(ctx context.Context, tx db.Tx, event eventbus.Event) erro
 	if err != nil {
 		return fmt.Errorf("marshal reporting event %s: %w", event.Type, err)
 	}
-	amount, quantity, status, err := projectionMetrics(payload)
-	if err != nil {
-		return fmt.Errorf("read reporting metrics for %s: %w", event.Type, err)
-	}
 	_, err = tx.Exec(ctx, `
-		WITH marked AS (
-			INSERT INTO processed_reporting_events (event_id)
-			VALUES ($1) ON CONFLICT (event_id) DO NOTHING
-			RETURNING event_id
-		)
-		INSERT INTO sales_report_projections
-		    (event_id,event_type,tenant_id,company_id,aggregate_id,projection_type,metric_date,status,amount,quantity,payload)
-		SELECT $1,$2,$3,$4,$5,$2,CURRENT_DATE,$6,$7::numeric,$8::numeric,$9::jsonb
-		FROM marked`,
-		event.EventID, event.Type, event.TenantID, event.CompanyID, event.AggregateID,
-		status, amount, quantity, payload)
+		INSERT INTO sales_reporting_outbox (event_id,event_type,tenant_id,company_id,aggregate_id,payload)
+		VALUES ($1,$2,$3,$4,$5,$6::jsonb)
+		ON CONFLICT (event_id) DO NOTHING`,
+		event.EventID, event.Type, event.TenantID, event.CompanyID, event.AggregateID, payload)
 	if err != nil {
-		return fmt.Errorf("insert sales reporting projection: %w", err)
+		return fmt.Errorf("enqueue sales reporting event %s: %w", event.Type, err)
+	}
+	return nil
+}
+
+func RegisterProjectionHandlers(registrar eventbus.HandlerRegistrar) error {
+	if registrar == nil {
+		return fmt.Errorf("event handler registrar is required")
+	}
+	for _, eventType := range projectionEventTypes() {
+		if err := registrar.RegisterHandler(eventType, enqueueProjectionHandler); err != nil {
+			return fmt.Errorf("register reporting outbox for %s: %w", eventType, err)
+		}
+	}
+	return nil
+}
+
+func projectionEventTypes() []string {
+	return []string{
+		"OrderConfirmed", "DeliveryRecorded", "DeliveryCompleted", "OrderFulfillmentCompleted",
+		"InvoiceCommercialPosted", "CustomerPaymentRecorded", "AdvanceReceived", "SalesRefundIssued",
+		"CreditNoteIssued", "DebitNoteIssued", "ReturnApproved", "ReturnInspected", "ReturnCompleted",
+		"ReturnRejected",
+	}
+}
+
+const (
+	projectionWorkerPollInterval = time.Second
+	projectionMaxAttempts        = 10
+)
+
+// RunProjectionWorker applies read-model projections independently of business transactions.
+func RunProjectionWorker(ctx context.Context, pool *pgxpool.Pool) {
+	ticker := time.NewTicker(projectionWorkerPollInterval)
+	defer ticker.Stop()
+	for {
+		processed, err := processNextProjection(ctx, pool)
+		if err != nil {
+			log.Printf("process sales reporting outbox: %v", err)
+		}
+		if processed && err == nil {
+			continue
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+func processNextProjection(ctx context.Context, pool *pgxpool.Pool) (bool, error) {
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return false, fmt.Errorf("begin projection transaction: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	var event ProjectionEvent
+	rows, err := tx.Query(ctx, `
+		SELECT event_id,event_type,tenant_id,company_id,aggregate_id,payload
+		FROM sales_reporting_outbox
+		WHERE status='PENDING' AND next_attempt_at <= NOW()
+		ORDER BY created_at
+		LIMIT 1
+		FOR UPDATE SKIP LOCKED`)
+	if err != nil {
+		return false, fmt.Errorf("claim sales reporting event: %w", err)
+	}
+	if !rows.Next() {
+		err := rows.Err()
+		rows.Close()
+		if err != nil {
+			return false, fmt.Errorf("read sales reporting event: %w", err)
+		}
+		return false, nil
+	}
+	err = rows.Scan(&event.EventID, &event.EventType, &event.TenantID, &event.CompanyID, &event.AggregateID, &event.Payload)
+	rows.Close()
+	if err != nil {
+		return false, fmt.Errorf("scan sales reporting event: %w", err)
+	}
+	if err := applyProjectionTx(ctx, tx, event); err != nil {
+		if rollbackErr := tx.Rollback(ctx); rollbackErr != nil {
+			return true, fmt.Errorf("apply projection %s: %w (rollback: %v)", event.EventID, err, rollbackErr)
+		}
+		if retryErr := scheduleProjectionRetry(ctx, pool, event.EventID, err); retryErr != nil {
+			return true, fmt.Errorf("apply projection %s: %w; %v", event.EventID, err, retryErr)
+		}
+		return true, fmt.Errorf("apply projection %s: %w", event.EventID, err)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM sales_reporting_outbox WHERE event_id=$1`, event.EventID); err != nil {
+		return true, fmt.Errorf("remove processed reporting event %s: %w", event.EventID, err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return true, fmt.Errorf("commit projection %s: %w", event.EventID, err)
+	}
+	return true, nil
+}
+
+func scheduleProjectionRetry(ctx context.Context, pool *pgxpool.Pool, eventID uuid.UUID, cause error) error {
+	_, err := pool.Exec(ctx, `
+		UPDATE sales_reporting_outbox
+		SET attempt_count=attempt_count+1,
+		    next_attempt_at=NOW()+LEAST(POWER(2,LEAST(attempt_count,8))*INTERVAL '1 second',INTERVAL '5 minutes'),
+		    status=CASE WHEN attempt_count+1 >= $2 THEN 'DEAD_LETTER' ELSE 'PENDING' END,
+		    last_error=LEFT($3,1000)
+		WHERE event_id=$1`, eventID, projectionMaxAttempts, cause.Error())
+	if err != nil {
+		return fmt.Errorf("schedule retry for sales reporting event %s: %w", eventID, err)
 	}
 	return nil
 }

@@ -5,8 +5,10 @@ import (
 	"sync"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/audit"
 	postgresadapter "github.com/osmai4603-collab/sales_backend/internal/modules/invoicing/internal/adapters/postgres"
+	invoicingapplication "github.com/osmai4603-collab/sales_backend/internal/modules/invoicing/internal/application"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/invoicing/internal/domain"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/db"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/eventbus"
@@ -32,7 +34,7 @@ var (
 )
 
 type InvoicingService interface {
-	CreateInvoice(ctx context.Context, invoice *SalesInvoice, policy string, ordered, delivered, previouslyInvoiced map[uuid.UUID]decimal.Decimal) (*SalesInvoice, error)
+	CreateInvoice(ctx context.Context, invoice *SalesInvoice, policy string, quantitySnapshots ...map[uuid.UUID]decimal.Decimal) (*SalesInvoice, error)
 	ApproveAndPostInvoice(ctx context.Context, id, approver uuid.UUID) (*SalesInvoice, error)
 	IssueCreditNote(ctx context.Context, note *CreditNote, original *SalesInvoice) (*CreditNote, error)
 	IssueDebitNote(ctx context.Context, note *DebitNote) (*DebitNote, error)
@@ -53,14 +55,54 @@ func NewPostgresInvoicingService(uow db.UnitOfWork, bus eventbus.EventBus, recor
 	return postgresadapter.NewService(uow, bus, recorder)
 }
 
+// UpdateDocumentAccountingStatus updates accounting status through the invoicing module boundary.
+// It is intended for integration workers consuming document accounting outcomes.
+func UpdateDocumentAccountingStatus(ctx context.Context, pool *pgxpool.Pool, eventType string, tenantID, companyID, documentID uuid.UUID, status string) error {
+	localStatus := ""
+	switch status {
+	case "POSTED", "NO_FINANCIAL_IMPACT":
+		localStatus = "POSTED"
+	case "PARTIALLY_POSTED":
+		localStatus = "PARTIALLY_POSTED"
+	case "RECONCILIATION_REQUIRED", "TERMINAL_FAILED":
+		localStatus = "RECONCILIATION_REQUIRED"
+	default:
+		return nil
+	}
+
+	var table string
+	switch eventType {
+	case "InvoiceCommercialPosted":
+		table = "sales_invoices"
+	case "CreditNoteIssued":
+		table = "credit_notes"
+	case "DebitNoteIssued":
+		table = "debit_notes"
+	default:
+		return nil
+	}
+
+	_, err := pool.Exec(ctx,
+		"UPDATE "+table+" SET accounting_status=$1 WHERE tenant_id=$2 AND company_id=$3 AND id=$4",
+		localStatus, tenantID, companyID, documentID)
+	return err
+}
+
 func RegisterReturnApprovalHandler(registrar eventbus.HandlerRegistrar, publisher eventbus.EventBus, recorder audit.AuditRecorder) error {
 	return postgresadapter.RegisterReturnApprovalHandler(registrar, publisher, recorder)
 }
-func (s *invoicingService) CreateInvoice(_ context.Context, invoice *SalesInvoice, policy string, ordered, delivered, previously map[uuid.UUID]decimal.Decimal) (*SalesInvoice, error) {
-	if err := domain.CheckEligibility(policy, ordered, delivered, previously, invoice.Lines); err != nil {
-		return nil, err
+func (s *invoicingService) CreateInvoice(_ context.Context, invoice *SalesInvoice, policy string, quantitySnapshots ...map[uuid.UUID]decimal.Decimal) (*SalesInvoice, error) {
+	ordered, delivered, previously := make(map[uuid.UUID]decimal.Decimal), make(map[uuid.UUID]decimal.Decimal), make(map[uuid.UUID]decimal.Decimal)
+	if len(quantitySnapshots) > 0 {
+		ordered = quantitySnapshots[0]
 	}
-	created, err := domain.NewSalesInvoice(invoice.ID, invoice.TenantID, invoice.CompanyID, invoice.CustomerID, invoice.OrderID, invoice.InvoiceNumber, invoice.Currency, invoice.CreatedBy, invoice.Lines, invoice.Subtotal, invoice.DiscountTotal, invoice.TaxTotal, invoice.Total)
+	if len(quantitySnapshots) > 1 {
+		delivered = quantitySnapshots[1]
+	}
+	if len(quantitySnapshots) > 2 {
+		previously = quantitySnapshots[2]
+	}
+	created, err := (invoicingapplication.InvoiceUseCase{}).Create(invoice, policy, ordered, delivered, previously)
 	if err != nil {
 		return nil, err
 	}

@@ -167,7 +167,7 @@ func (s *postgresPaymentService) AllocatePayment(ctx context.Context, paymentID,
 		}
 		payRows.Close()
 		invoiceRows, err := tx.Query(ctx, `
-			SELECT customer_id,company_id,currency,commercial_status,total
+			SELECT customer_id,company_id,currency,commercial_status,total,order_id
 			FROM sales_invoices WHERE id=$1 AND tenant_id=$2 AND company_id=$3 FOR UPDATE`,
 			invoiceID, auth.TenantID, auth.CompanyID)
 		if err != nil {
@@ -179,8 +179,9 @@ func (s *postgresPaymentService) AllocatePayment(ctx context.Context, paymentID,
 		}
 		var invCustomer, invCompany uuid.UUID
 		var invCurrency, commercial string
+		var orderID uuid.UUID
 		var total decimal.Decimal
-		if err := invoiceRows.Scan(&invCustomer, &invCompany, &invCurrency, &commercial, &total); err != nil {
+		if err := invoiceRows.Scan(&invCustomer, &invCompany, &invCurrency, &commercial, &total, &orderID); err != nil {
 			return err
 		}
 		if err := invoiceRows.Err(); err != nil {
@@ -234,7 +235,20 @@ func (s *postgresPaymentService) AllocatePayment(ctx context.Context, paymentID,
 			return err
 		}
 		if s.bus != nil {
-			if err := s.bus.PublishWithinTx(ctx, tx, eventbus.Event{Type: "CustomerPaymentRecorded", TenantID: auth.TenantID, CompanyID: auth.CompanyID, AggregateID: paymentID, Payload: map[string]any{"payment_id": paymentID, "invoice_id": invoiceID, "amount": amount.String()}}); err != nil {
+			newAllocated := invoiceAllocated.Add(amount)
+			paymentStatus := "Unpaid"
+			if total.GreaterThan(decimal.Zero) && newAllocated.GreaterThanOrEqual(total) {
+				paymentStatus = "Paid"
+			} else if newAllocated.GreaterThan(decimal.Zero) {
+				paymentStatus = "Partial"
+			}
+			if err := s.bus.PublishWithinTx(ctx, tx, eventbus.Event{
+				Type: "CustomerPaymentRecorded", TenantID: auth.TenantID, CompanyID: auth.CompanyID, AggregateID: paymentID,
+				Payload: map[string]any{
+					"payment_id": paymentID, "invoice_id": invoiceID, "order_id": orderID,
+					"amount": amount.String(), "payment_status": paymentStatus,
+				},
+			}); err != nil {
 				return err
 			}
 		}

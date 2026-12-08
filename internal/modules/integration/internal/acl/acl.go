@@ -86,6 +86,14 @@ var eventTypes = map[string]string{
 	"AdvanceReceived":         "sales.advance.received",
 }
 
+func EventTypes() []string {
+	result := make([]string, 0, len(eventTypes))
+	for eventType := range eventTypes {
+		result = append(result, eventType)
+	}
+	return result
+}
+
 func BuildOrderingKey(tenantID, companyID, aggregateID string) (string, error) {
 	tenantID = strings.TrimSpace(tenantID)
 	companyID = strings.TrimSpace(companyID)

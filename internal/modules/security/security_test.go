@@ -41,6 +41,38 @@ func TestIntegrationOperatorIsLimited(t *testing.T) {
 	}
 }
 
+func TestAuthorizationMiddlewareEnforcesRolePermissions(t *testing.T) {
+	tests := []struct {
+		name       string
+		role       string
+		permission string
+		wantStatus int
+	}{
+		{name: "auditor cannot create", role: "Sales Auditor", permission: "sales.create", wantStatus: http.StatusForbidden},
+		{name: "cashier cannot approve", role: "Cashier", permission: "sales.approve", wantStatus: http.StatusForbidden},
+		{name: "integration operator cannot create", role: "Integration Operator", permission: "sales.create", wantStatus: http.StatusForbidden},
+		{name: "manager can approve", role: "Sales Manager", permission: "sales.approve", wantStatus: http.StatusNoContent},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			handler := AuthorizationMiddleware(tt.permission, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusNoContent)
+			}))
+			req := httptest.NewRequest(http.MethodPost, "/", nil)
+			req = req.WithContext(WithContext(req.Context(), AuthContext{
+				UserID: uuid.New(), TenantID: uuid.New(), CompanyID: uuid.New(),
+				Roles: []string{tt.role},
+			}))
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			if rec.Code != tt.wantStatus {
+				t.Fatalf("got status %d, want %d", rec.Code, tt.wantStatus)
+			}
+		})
+	}
+}
+
 func TestSegregationOfDuties(t *testing.T) {
 	userID := uuid.New()
 	ctx := WithContext(t.Context(), AuthContext{UserID: userID, TenantID: uuid.New(), CompanyID: uuid.New()})

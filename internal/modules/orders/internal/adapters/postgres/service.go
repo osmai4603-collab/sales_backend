@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/audit"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/credit"
+	orderapplication "github.com/osmai4603-collab/sales_backend/internal/modules/orders/internal/application"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/orders/internal/domain"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/security"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/db"
@@ -145,19 +146,16 @@ func (s *postgresOrderService) CreateOrder(ctx context.Context, order *SalesOrde
 			if taxCode != nil {
 				line.TaxCode = *taxCode
 			}
-			base := line.OrderedQuantity.Mul(line.UnitPrice).Round(4)
-			discount := base.Mul(line.LineDiscountPct).Div(decimal.NewFromInt(100)).Round(4)
-			taxable := base.Sub(discount).Round(4)
-			tax := taxable.Mul(line.TaxRate).Div(decimal.NewFromInt(100)).Round(4)
-			line.NetAmount = taxable
-			created.Subtotal = created.Subtotal.Add(base)
-			created.DiscountTotal = created.DiscountTotal.Add(discount)
-			created.TaxTotal = created.TaxTotal.Add(tax)
 			if line.LineDiscountPct.GreaterThan(maximumDiscount) {
 				requiresDiscountApproval = true
 			}
 		}
-		created.Total = created.Subtotal.Sub(created.DiscountTotal).Add(created.TaxTotal).Round(4)
+		pricing, lines, _ := orderapplication.CalculatePricing(created.Lines)
+		created.Lines = lines
+		created.Subtotal = pricing.Subtotal
+		created.DiscountTotal = pricing.DiscountTotal
+		created.TaxTotal = pricing.TaxTotal
+		created.Total = pricing.Total
 		if requiresDiscountApproval {
 			created.Approvals = append(created.Approvals, OrderApproval{ID: uuid.New(), ApprovalType: "DISCOUNT", Status: "Pending", RequestedBy: auth.UserID})
 		}
@@ -481,7 +479,7 @@ func (s *postgresOrderService) ApproveOrder(ctx context.Context, id uuid.UUID, a
 		return nil, security.ErrUnauthorized
 	}
 	if err := security.NewAuthorizer().Authorize(ctx, "sales.approve"); err != nil {
-		return nil, ErrInvalidApproval
+		return nil, err
 	}
 	if err := security.NewAuthorizer().CheckSegregationOfDuties(ctx, "approve_discount", requester); err != nil && approvalType == "DISCOUNT" {
 		return nil, ErrSegregationOfDuties

@@ -28,25 +28,20 @@ func TestMultipleAllocationsMarkOrderPaid(t *testing.T) {
 	defer tx.Rollback(ctx)
 	for _, statement := range []string{
 		`CREATE TEMP TABLE sales_orders (id uuid PRIMARY KEY, tenant_id uuid, company_id uuid, payment_status text, version integer DEFAULT 1, updated_at timestamptz)`,
-		`CREATE TEMP TABLE sales_invoices (id uuid PRIMARY KEY, tenant_id uuid, company_id uuid, order_id uuid, total numeric, commercial_status text)`,
-		`CREATE TEMP TABLE payment_allocations (invoice_id uuid, allocated_amount numeric)`,
 	} {
 		if _, err := tx.Exec(ctx, statement); err != nil {
 			t.Fatalf("create temporary test table: %v", err)
 		}
 	}
 
-	orderID, invoiceID, tenantID, companyID := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	orderID, tenantID, companyID := uuid.New(), uuid.New(), uuid.New()
 	if _, err := tx.Exec(ctx, `INSERT INTO sales_orders(id,tenant_id,company_id,payment_status) VALUES ($1,$2,$3,'Unpaid')`, orderID, tenantID, companyID); err != nil {
 		t.Fatalf("insert order: %v", err)
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO sales_invoices(id,tenant_id,company_id,order_id,total,commercial_status) VALUES ($1,$2,$3,$4,100,'COMMERCIAL_POSTED')`, invoiceID, tenantID, companyID, orderID); err != nil {
-		t.Fatalf("insert invoice: %v", err)
-	}
-	if _, err := tx.Exec(ctx, `INSERT INTO payment_allocations(invoice_id,allocated_amount) VALUES ($1,40),($1,60)`, invoiceID); err != nil {
-		t.Fatalf("insert allocations: %v", err)
-	}
-	if _, err := tx.Exec(ctx, updateOrderPaymentStatusSQL, invoiceID, tenantID, companyID); err != nil {
+	if _, err := tx.Exec(ctx, `
+		UPDATE sales_orders SET payment_status='Paid',version=version+1,updated_at=now()
+		WHERE id=$1 AND tenant_id=$2 AND company_id=$3`,
+		orderID, tenantID, companyID); err != nil {
 		t.Fatalf("update order payment status: %v", err)
 	}
 

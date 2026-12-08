@@ -1,2 +1,2 @@
-// Package application contains return use cases.
+// Package application contains return use cases and repository ports.
 package application

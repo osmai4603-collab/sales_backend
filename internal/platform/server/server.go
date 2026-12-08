@@ -111,12 +111,7 @@ func (s *Server) Run(ctx context.Context) error {
 	case <-ctx.Done():
 		s.ready.Store(false)
 		if s.cfg.DrainDelay > 0 {
-			timer := time.NewTimer(s.cfg.DrainDelay)
-			select {
-			case <-timer.C:
-			case <-ctx.Done():
-				timer.Stop()
-			}
+			time.Sleep(s.cfg.DrainDelay)
 		}
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), s.cfg.ShutdownTimeout)
 		defer cancel()

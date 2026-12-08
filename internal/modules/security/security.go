@@ -46,6 +46,22 @@ type authorizer struct{}
 
 func NewAuthorizer() Authorizer { return authorizer{} }
 
+func AuthorizationMiddleware(permission string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		err := NewAuthorizer().Authorize(r.Context(), permission)
+		switch {
+		case errors.Is(err, ErrUnauthorized):
+			http.Error(w, ErrUnauthorized.Error(), http.StatusUnauthorized)
+		case errors.Is(err, ErrForbidden):
+			http.Error(w, ErrForbidden.Error(), http.StatusForbidden)
+		case err != nil:
+			http.Error(w, "authorization failed", http.StatusInternalServerError)
+		default:
+			next.ServeHTTP(w, r)
+		}
+	})
+}
+
 func (authorizer) Authorize(ctx context.Context, permission string) error {
 	auth, ok := FromContext(ctx)
 	if !ok {
