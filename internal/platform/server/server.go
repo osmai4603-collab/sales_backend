@@ -30,11 +30,12 @@ type Server struct {
 	checkReady ReadinessChecker
 	cfg        Config
 	ready      atomic.Bool
+	mux        *http.ServeMux
 }
 
 func New(cfg Config, checkReady ReadinessChecker, middleware ...func(http.Handler) http.Handler) *Server {
 	mux := http.NewServeMux()
-	s := &Server{checkReady: checkReady, cfg: cfg}
+	s := &Server{checkReady: checkReady, cfg: cfg, mux: mux}
 	s.ready.Store(true)
 	mux.HandleFunc("/healthz", s.liveness)
 	mux.HandleFunc("/readyz", s.readiness)
@@ -51,6 +52,10 @@ func New(cfg Config, checkReady ReadinessChecker, middleware ...func(http.Handle
 		IdleTimeout:       cfg.IdleTimeout,
 	}
 	return s
+}
+
+func (s *Server) HandleFunc(pattern string, handler http.HandlerFunc) {
+	s.mux.HandleFunc(pattern, handler)
 }
 
 func wrapExceptHealth(next http.Handler, middleware func(http.Handler) http.Handler) http.Handler {

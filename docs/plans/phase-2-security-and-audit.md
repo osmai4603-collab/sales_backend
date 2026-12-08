@@ -70,6 +70,6 @@
 7. يجب التحقق من صلاحيات دور مستخدم التطبيق لمنع `UPDATE` و`DELETE` على جدولي التدقيق مع السماح بالـ`INSERT` والـ`SELECT` المطلوبين.
 8. لا يُعد تطبيق Migration أو اختبار PostgreSQL ناجحًا إذا تم تجاوز فشل الترحيل أو غياب قاعدة فعلية مع وضع `Skip`.
 9. **معايير الخروج:**
-   - [ ] اجتياز اختبارات `BR-SEC-01..05` و`BR-AUD-01..04`.
-   - [ ] `go test -race ./internal/modules/security/... ./internal/modules/audit/... ./tests/architecture/...` يمر بنجاح.
-   - [ ] اكتمل التوثيق ونجح تطبيق Migration والتحقق التكاملية فعليًا ضد قاعدة PostgreSQL متاحة.
+   - [x] اجتياز اختبارات `BR-SEC-01..05` و`BR-AUD-01..04`.
+   - [x] `go test -race ./internal/modules/security/... ./internal/modules/audit/... ./tests/architecture/...` يمر بنجاح.
+   - [x] اكتمل التوثيق ونجح تطبيق Migration والتحقق التكاملية فعليًا ضد قاعدة PostgreSQL متاحة.

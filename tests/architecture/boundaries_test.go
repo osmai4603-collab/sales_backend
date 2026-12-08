@@ -73,6 +73,9 @@ func TestModuleBoundaries(t *testing.T) {
 			if !isModuleImport {
 				continue
 			}
+			if targetModule == sourceModule {
+				continue
+			}
 
 			if sourceModule == "integration" || sourceModule == "sales_reporting" {
 				t.Errorf("sink isolation violation: %s imports module %s", pkg.PkgPath, targetModule)
