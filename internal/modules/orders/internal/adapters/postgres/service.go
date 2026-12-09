@@ -47,27 +47,41 @@ type postgresOrderService struct {
 	catalogReader  catalog.CatalogReader
 	pricingReader  pricing.PricingReader
 	creditReader   credit.CreditReader
+	authorizer     security.Authorizer
 }
 
 const orderPriceListOrderBy = "(pl.customer_id=$5) DESC NULLS LAST,pl.priority,pl.valid_from DESC"
 
-func NewService(uow db.UnitOfWork, bus eventbus.EventBus, recorder audit.AuditRecorder, readers ...any) *postgresOrderService {
+func NewService(
+	uow db.UnitOfWork,
+	bus eventbus.EventBus,
+	recorder audit.AuditRecorder,
+	customerReader customers.CustomerReader,
+	catalogReader catalog.CatalogReader,
+	pricingReader pricing.PricingReader,
+	creditReader credit.CreditReader,
+	authorizer security.Authorizer,
+) *postgresOrderService {
+	if authorizer == nil {
+		authorizer = security.NewAuthorizer()
+	}
 	service := &postgresOrderService{uow: uow, bus: bus, audit: recorder}
-	service.customerReader = customers.NewPostgresCustomerReader()
-	service.catalogReader = catalog.NewPostgresCatalogReader()
-	service.pricingReader = pricing.NewPostgresPricingReader()
-	service.creditReader = credit.NewPostgresCreditReader()
-	for _, reader := range readers {
-		switch typed := reader.(type) {
-		case customers.CustomerReader:
-			service.customerReader = typed
-		case catalog.CatalogReader:
-			service.catalogReader = typed
-		case pricing.PricingReader:
-			service.pricingReader = typed
-		case credit.CreditReader:
-			service.creditReader = typed
-		}
+	service.authorizer = authorizer
+	service.customerReader = customerReader
+	if service.customerReader == nil {
+		service.customerReader = customers.NewPostgresCustomerReader()
+	}
+	service.catalogReader = catalogReader
+	if service.catalogReader == nil {
+		service.catalogReader = catalog.NewPostgresCatalogReader()
+	}
+	service.pricingReader = pricingReader
+	if service.pricingReader == nil {
+		service.pricingReader = pricing.NewPostgresPricingReader()
+	}
+	service.creditReader = creditReader
+	if service.creditReader == nil {
+		service.creditReader = credit.NewPostgresCreditReader()
 	}
 	return service
 }
@@ -433,10 +447,10 @@ func (s *postgresOrderService) ApproveOrder(ctx context.Context, id uuid.UUID, a
 	if !ok {
 		return nil, security.ErrUnauthorized
 	}
-	if err := security.NewAuthorizer().Authorize(ctx, "sales.approve"); err != nil {
+	if err := s.authorizer.Authorize(ctx, "sales.approve"); err != nil {
 		return nil, err
 	}
-	if err := security.NewAuthorizer().CheckSegregationOfDuties(ctx, "approve_discount", requester); err != nil && approvalType == "DISCOUNT" {
+	if err := s.authorizer.CheckSegregationOfDuties(ctx, "approve_discount", requester); err != nil && approvalType == "DISCOUNT" {
 		return nil, ErrSegregationOfDuties
 	}
 	var result *SalesOrder

@@ -55,10 +55,9 @@ func TestPostgresRBACPermissionsEnforcedByAuthorizationMiddleware(t *testing.T) 
 		{"Sales Manager", "sales.create"},
 		{"Sales Manager", "sales.read"},
 	}}})
-	security.SetDefaultAuthorizerResolver(resolver)
-	t.Cleanup(func() { security.SetDefaultAuthorizerResolver(nil) })
+	authorizer := security.NewAuthorizerWithResolver(resolver)
 
-	handler := httpmiddleware.Authorization("sales.create", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	handler := httpmiddleware.Authorization(authorizer, "sales.create", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/orders", nil)

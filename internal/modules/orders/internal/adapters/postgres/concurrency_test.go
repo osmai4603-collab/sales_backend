@@ -1,4 +1,4 @@
-package orders
+package postgres_test
 
 import (
 	"context"
@@ -10,13 +10,24 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	ordersmodule "github.com/osmai4603-collab/sales_backend/internal/modules/orders"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/security"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/db"
 	"github.com/shopspring/decimal"
 )
 
+type SalesOrder = ordersmodule.SalesOrder
+type OrderLine = ordersmodule.OrderLine
+
+const (
+	Ordered = ordersmodule.Ordered
+	Pending = ordersmodule.Pending
+)
+
+var ErrInvalidApproval = ordersmodule.ErrInvalidApproval
+
 func TestPostgresConfirmedOrderRejectsMutation(t *testing.T) {
-	interfaceType := reflect.TypeOf((*OrderService)(nil)).Elem()
+	interfaceType := reflect.TypeOf((*ordersmodule.OrderService)(nil)).Elem()
 	for _, forbidden := range []string{"UpdateOrder", "UpdateOrderLines", "DeleteOrder", "DeleteOrderLines"} {
 		if _, exists := interfaceType.MethodByName(forbidden); exists {
 			t.Fatalf("order service exposes forbidden mutation %s", forbidden)
@@ -67,7 +78,7 @@ func TestPostgresConcurrentConfirmHasSingleWinner(t *testing.T) {
 			t.Fatalf("seed order confirmation test: %v", err)
 		}
 	}
-	service := NewPostgresOrderService(unitOfWork, nil, nil)
+	service := ordersmodule.NewPostgresOrderService(unitOfWork, nil, nil, nil, nil, nil, nil, nil)
 	authContext := security.WithContext(ctx, security.AuthContext{
 		UserID: userID, TenantID: tenantID, CompanyID: companyID, CorrelationID: uuid.NewString(),
 	})
@@ -144,7 +155,7 @@ func TestPostgresDiscountAndCreditOverLimitCreatePendingApprovals(t *testing.T) 
 		}
 	}
 
-	service := NewPostgresOrderService(unitOfWork, nil, nil)
+	service := ordersmodule.NewPostgresOrderService(unitOfWork, nil, nil, nil, nil, nil, nil, nil)
 	representativeID, managerID := uuid.New(), uuid.New()
 	representativeContext := security.WithContext(ctx, security.AuthContext{
 		UserID: representativeID, TenantID: tenantID, CompanyID: companyID,

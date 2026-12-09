@@ -10,6 +10,7 @@ import (
 	fulfillmentapplication "github.com/osmai4603-collab/sales_backend/internal/modules/fulfillment/internal/application"
 	fulfillmentcontracts "github.com/osmai4603-collab/sales_backend/internal/modules/fulfillment/internal/contracts"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/fulfillment/internal/domain"
+	"github.com/osmai4603-collab/sales_backend/internal/modules/orders"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/db"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/eventbus"
 	"github.com/shopspring/decimal"
@@ -51,8 +52,14 @@ func NewFulfillmentService() FulfillmentService {
 func NewFulfillmentServiceWithRepository(repo fulfillmentapplication.DeliveryRepository) FulfillmentService {
 	return &fulfillmentService{store: make(map[uuid.UUID]*Delivery), delivered: make(map[uuid.UUID]map[uuid.UUID]decimal.Decimal), repo: repo}
 }
-func NewPostgresFulfillmentService(uow db.UnitOfWork, bus eventbus.EventBus, recorder audit.AuditRecorder, readers ...any) FulfillmentService {
-	return postgresadapter.NewService(uow, bus, recorder, readers...)
+
+func NewPostgresFulfillmentService(
+	uow db.UnitOfWork,
+	bus eventbus.EventBus,
+	recorder audit.AuditRecorder,
+	orderReader orders.OrderReader,
+) FulfillmentService {
+	return postgresadapter.NewService(uow, bus, recorder, orderReader)
 }
 func (s *fulfillmentService) RecordDelivery(_ context.Context, cmd RecordDeliveryCommand) (*Delivery, error) {
 	s.mu.Lock()

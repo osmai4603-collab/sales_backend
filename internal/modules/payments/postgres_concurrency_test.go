@@ -88,7 +88,7 @@ func TestPostgresConcurrentAllocationsRespectInvoiceBalance(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("register advance outbox handler: %v", err)
 	}
-	service := NewPostgresPaymentService(unitOfWork, bus, nil)
+	service := NewPostgresPaymentService(unitOfWork, bus, nil, nil, nil)
 	authContext := security.WithContext(ctx, security.AuthContext{
 		UserID: userID, TenantID: tenantID, CompanyID: companyID, CorrelationID: uuid.NewString(),
 	})

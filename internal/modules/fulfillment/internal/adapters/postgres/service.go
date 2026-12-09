@@ -30,15 +30,11 @@ type postgresFulfillmentService struct {
 	orderReader orders.OrderReader
 }
 
-func NewService(uow db.UnitOfWork, bus eventbus.EventBus, recorder audit.AuditRecorder, readers ...any) *postgresFulfillmentService {
-	service := &postgresFulfillmentService{uow: uow, bus: bus, audit: recorder, orderReader: orders.NewPostgresOrderReader()}
-	for _, reader := range readers {
-		switch typed := reader.(type) {
-		case orders.OrderReader:
-			service.orderReader = typed
-		}
+func NewService(uow db.UnitOfWork, bus eventbus.EventBus, recorder audit.AuditRecorder, orderReader orders.OrderReader) *postgresFulfillmentService {
+	if orderReader == nil {
+		orderReader = orders.NewPostgresOrderReader(nil, nil)
 	}
-	return service
+	return &postgresFulfillmentService{uow: uow, bus: bus, audit: recorder, orderReader: orderReader}
 }
 
 func cloneDelivery(d *Delivery) *Delivery {

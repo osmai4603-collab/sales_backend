@@ -60,7 +60,7 @@ func TestAuthorizationMiddlewareEnforcesRolePermissions(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			handler := httpmiddleware.Authorization(tt.permission, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			handler := httpmiddleware.Authorization(NewAuthorizer(), tt.permission, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.WriteHeader(http.StatusNoContent)
 			}))
 			req := httptest.NewRequest(http.MethodPost, "/", nil)

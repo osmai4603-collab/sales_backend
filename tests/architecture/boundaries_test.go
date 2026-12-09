@@ -52,7 +52,6 @@ func TestModuleBoundaries(t *testing.T) {
 	pkgs, err := packages.Load(cfg,
 		"./cmd/...",
 		"./internal/...",
-		"./integration/...",
 	)
 	if err != nil {
 		t.Fatalf("load module packages: %v", err)
@@ -169,9 +168,120 @@ func isModuleRootPackage(packagePath string) bool {
 }
 
 var sqlTableReferencePattern = regexp.MustCompile(`(?i)\b(?:from|join|update|insert\s+into|delete\s+from)\s+(?:only\s+)?(?:public\.)?([a-zA-Z_][a-zA-Z0-9_]*)`)
+var sqlQueryPattern = regexp.MustCompile(`(?is)^\s*(?:select\b.*?\bfrom\b|insert\s+into\b|update\s+[a-z_][a-z0-9_]*\s+set\b|delete\s+from\b|with\b[\s\S]*?\b(?:select\b.*?\bfrom\b|insert\s+into\b|update\s+[a-z_][a-z0-9_]*\s+set\b|delete\s+from\b))`)
 var cteNamePatterns = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)\bwith\s+(?:recursive\s+)?([a-zA-Z_][a-zA-Z0-9_]*)\s*(?:\([^)]*\)\s*)?as\s*\(`),
 	regexp.MustCompile(`(?i),\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*(?:\([^)]*\)\s*)?as\s*\(`),
+}
+
+func TestModuleRootsContainNoSQLQueries(t *testing.T) {
+	root, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("get test working directory: %v", err)
+	}
+	root = filepath.Clean(root + "/../..")
+	modulesRoot := filepath.Join(root, "internal", "modules")
+	sqlBoundaryModules := map[string]bool{
+		"customers": true,
+		"catalog":   true,
+		"orders":    true,
+	}
+
+	err = filepath.Walk(modulesRoot, func(path string, info os.FileInfo, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if info.IsDir() || !strings.HasSuffix(path, ".go") {
+			return nil
+		}
+		relativePath, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		parts := strings.Split(filepath.ToSlash(relativePath), "/")
+		if len(parts) != 4 || !sqlBoundaryModules[parts[2]] {
+			return nil
+		}
+		fset := token.NewFileSet()
+		file, err := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
+		if err != nil {
+			return err
+		}
+		ast.Inspect(file, func(node ast.Node) bool {
+			literal, ok := node.(*ast.BasicLit)
+			if !ok || literal.Kind != token.STRING {
+				return true
+			}
+			query, err := strconv.Unquote(literal.Value)
+			if err == nil && sqlQueryPattern.MatchString(query) {
+				t.Errorf("module root SQL violation: %s contains a SQL query; move it to internal/adapters/postgres", relativePath)
+			}
+			return true
+		})
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("scan module roots for SQL: %v", err)
+	}
+}
+
+func TestSQLQueryDetection(t *testing.T) {
+	if !sqlQueryPattern.MatchString("  SELECT id FROM customers WHERE id=$1") {
+		t.Fatal("SELECT query was not detected")
+	}
+	if !sqlQueryPattern.MatchString("UPDATE products SET is_sellable=false") {
+		t.Fatal("UPDATE query was not detected")
+	}
+	if !sqlQueryPattern.MatchString("WITH active AS (SELECT id FROM customers) SELECT id FROM active") {
+		t.Fatal("CTE query was not detected")
+	}
+	if sqlQueryPattern.MatchString("the selected customer was updated") {
+		t.Fatal("plain text was incorrectly detected as SQL")
+	}
+}
+
+func TestModuleRootsDoNotExposeInMemoryServiceConstructors(t *testing.T) {
+	root, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("get test working directory: %v", err)
+	}
+	root = filepath.Clean(root + "/../..")
+	modulesRoot := filepath.Join(root, "internal", "modules")
+	forbiddenConstructors := map[string]bool{
+		"NewCustomerFacade": true,
+		"NewCatalogService": true,
+		"NewOrderService":   true,
+	}
+
+	err = filepath.Walk(modulesRoot, func(path string, info os.FileInfo, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if info.IsDir() || !strings.HasSuffix(path, ".go") {
+			return nil
+		}
+		relativePath, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		if len(strings.Split(filepath.ToSlash(relativePath), "/")) != 4 {
+			return nil
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution)
+		if err != nil {
+			return err
+		}
+		for _, declaration := range file.Decls {
+			function, ok := declaration.(*ast.FuncDecl)
+			if ok && function.Recv == nil && forbiddenConstructors[function.Name.Name] {
+				t.Errorf("module root %s exposes in-memory service constructor %s", relativePath, function.Name.Name)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("scan module roots for in-memory constructors: %v", err)
+	}
 }
 
 var tableOwners = map[string]string{
@@ -249,7 +359,6 @@ func TestTableOwnershipContainment(t *testing.T) {
 	scanRoots := []string{
 		filepath.Join(root, "cmd"),
 		filepath.Join(root, "internal"),
-		filepath.Join(root, "integration"),
 	}
 
 	for _, scanRoot := range scanRoots {
@@ -298,6 +407,103 @@ func TestTableOwnershipContainment(t *testing.T) {
 		})
 		if err != nil {
 			t.Fatalf("walk %s: %v", scanRoot, err)
+		}
+	}
+}
+
+var acceptedCrossModuleForeignKeys = map[string]bool{
+	"credit_limits:customer_id:customers":              true,
+	"price_lists:customer_id:customers":                true,
+	"price_list_items:product_id:products":             true,
+	"price_list_items:uom_id:units_of_measure":         true,
+	"quotations:customer_id:customers":                 true,
+	"quotation_lines:product_id:products":              true,
+	"quotation_lines:uom_id:units_of_measure":          true,
+	"sales_orders:customer_id:customers":               true,
+	"sales_orders:quotation_id:quotations":             true,
+	"sales_order_lines:product_id:products":            true,
+	"sales_order_lines:uom_id:units_of_measure":        true,
+	"deliveries:order_id:sales_orders":                 true,
+	"delivery_lines:order_line_id:sales_order_lines":   true,
+	"sales_invoices:customer_id:customers":             true,
+	"sales_invoices:order_id:sales_orders":             true,
+	"payment_allocations:invoice_id:sales_invoices":    true,
+	"refunds:customer_id:customers":                    true,
+	"refunds:credit_note_id:credit_notes":              true,
+	"payments:customer_id:customers":                   true,
+	"sales_returns:original_invoice_id:sales_invoices": true,
+	"sales_returns:delivery_id:deliveries":             true,
+}
+
+var migrationCreateTablePattern = regexp.MustCompile(`(?i)\bcreate\s+table\s+(?:if\s+not\s+exists\s+)?([a-zA-Z_][a-zA-Z0-9_]*)\s*\(`)
+var migrationForeignKeyPattern = regexp.MustCompile(`(?im)^\s*([a-zA-Z_][a-zA-Z0-9_]*)\s+[^,\n]*?\breferences\s+(?:public\.)?([a-zA-Z_][a-zA-Z0-9_]*)\b`)
+
+func TestAcceptedCrossModuleForeignKeys(t *testing.T) {
+	root, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("get test working directory: %v", err)
+	}
+	root = filepath.Clean(root + "/../..")
+
+	migrationFiles, err := filepath.Glob(filepath.Join(root, "migrations", "*.sql"))
+	if err != nil {
+		t.Fatalf("glob migration files: %v", err)
+	}
+
+	found := make(map[string]bool)
+	for _, migrationFile := range migrationFiles {
+		content, err := os.ReadFile(migrationFile)
+		if err != nil {
+			t.Fatalf("read migration %s: %v", migrationFile, err)
+		}
+
+		currentTable := ""
+		for _, line := range strings.Split(string(content), "\n") {
+			if tableMatch := migrationCreateTablePattern.FindStringSubmatch(line); tableMatch != nil {
+				currentTable = strings.ToLower(tableMatch[1])
+			}
+			if currentTable == "" {
+				continue
+			}
+
+			sourceOwner, sourceOwned := tableOwners[currentTable]
+			if !sourceOwned {
+				currentTable = ""
+				continue
+			}
+
+			for _, fkMatch := range migrationForeignKeyPattern.FindAllStringSubmatch(line, -1) {
+				column := strings.ToLower(string(fkMatch[1]))
+				referencedTable := strings.ToLower(string(fkMatch[2]))
+				referencedOwner, referencedOwned := tableOwners[referencedTable]
+				if !referencedOwned || sourceOwner == referencedOwner {
+					continue
+				}
+
+				key := currentTable + ":" + column + ":" + referencedTable
+				found[key] = true
+				if !acceptedCrossModuleForeignKeys[key] {
+					t.Errorf(
+						"unreviewed cross-module foreign key: %s.%s REFERENCES %s (owned by %s, source owned by %s) in %s",
+						currentTable,
+						column,
+						referencedTable,
+						referencedOwner,
+						sourceOwner,
+						filepath.Base(migrationFile),
+					)
+				}
+			}
+
+			if strings.TrimSpace(line) == ");" {
+				currentTable = ""
+			}
+		}
+	}
+
+	for key := range acceptedCrossModuleForeignKeys {
+		if !found[key] {
+			t.Errorf("accepted cross-module foreign key registry entry no longer exists: %s", key)
 		}
 	}
 }

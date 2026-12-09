@@ -6,6 +6,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/audit"
+	"github.com/osmai4603-collab/sales_backend/internal/modules/customers"
+	"github.com/osmai4603-collab/sales_backend/internal/modules/invoicing"
 	postgresadapter "github.com/osmai4603-collab/sales_backend/internal/modules/payments/internal/adapters/postgres"
 	paymentapplication "github.com/osmai4603-collab/sales_backend/internal/modules/payments/internal/application"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/payments/internal/domain"
@@ -61,8 +63,14 @@ func NewPaymentServiceWithRepository(repo paymentapplication.PaymentRepository) 
 	}
 }
 
-func NewPostgresPaymentService(uow db.UnitOfWork, bus eventbus.EventBus, recorder audit.AuditRecorder, readers ...any) PaymentService {
-	return postgresadapter.NewService(uow, bus, recorder, readers...)
+func NewPostgresPaymentService(
+	uow db.UnitOfWork,
+	bus eventbus.EventBus,
+	recorder audit.AuditRecorder,
+	customerReader customers.CustomerReader,
+	invoiceReader invoicing.InvoiceReader,
+) PaymentService {
+	return postgresadapter.NewService(uow, bus, recorder, customerReader, invoiceReader)
 }
 
 func (s *paymentService) RecordPayment(_ context.Context, payment *Payment) (*Payment, error) {

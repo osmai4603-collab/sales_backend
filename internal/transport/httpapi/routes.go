@@ -26,6 +26,7 @@ import (
 )
 
 type RouteDependencies struct {
+	Authorizer       security.Authorizer
 	MetricsReader    integration.MetricsReader
 	CustomerFacade   customers.CustomerFacade
 	CatalogService   catalog.CatalogService
@@ -43,6 +44,10 @@ func RegisterRoutes(
 	register func(string, http.HandlerFunc),
 	dependencies RouteDependencies,
 ) {
+	registerAPIHandler := func(pattern, permission string, handler http.HandlerFunc) {
+		RegisterAPIHandler(register, dependencies.Authorizer, pattern, permission, handler)
+	}
+
 	customerFacade := dependencies.CustomerFacade
 	catalogService := dependencies.CatalogService
 	pricingEngine := dependencies.PricingEngine
@@ -54,7 +59,7 @@ func RegisterRoutes(
 	returnsService := dependencies.Returns
 	reportingQueries := dependencies.Reporting
 
-	RegisterAPIHandler(register, "GET /metrics", "integration.read", func(w http.ResponseWriter, r *http.Request) {
+	registerAPIHandler("GET /metrics", "integration.read", func(w http.ResponseWriter, r *http.Request) {
 		var metrics observability.Metrics
 		if dependencies.MetricsReader == nil {
 			log.Printf("read API metrics: metrics reader is not configured")
@@ -74,7 +79,7 @@ func RegisterRoutes(
 		observability.WritePrometheus(w, metrics)
 	})
 
-	RegisterAPIHandler(register, "POST /api/v1/customers", "sales.create", func(w http.ResponseWriter, r *http.Request) {
+	registerAPIHandler("POST /api/v1/customers", "sales.create", func(w http.ResponseWriter, r *http.Request) {
 		var input customers.CreateCustomer
 		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 			WriteError(w, r, err, http.StatusBadRequest)
@@ -87,7 +92,7 @@ func RegisterRoutes(
 		}
 		writeJSON(w, http.StatusCreated, profile)
 	})
-	RegisterAPIHandler(register, "GET /api/v1/customers/{id}", "sales.read", func(w http.ResponseWriter, r *http.Request) {
+	registerAPIHandler("GET /api/v1/customers/{id}", "sales.read", func(w http.ResponseWriter, r *http.Request) {
 		id, err := uuid.Parse(r.PathValue("id"))
 		if err != nil {
 			WriteClientError(w, r, http.StatusBadRequest, "bad_request", "invalid customer id")
@@ -100,7 +105,7 @@ func RegisterRoutes(
 		}
 		writeJSON(w, http.StatusOK, profile)
 	})
-	RegisterAPIHandler(register, "PATCH /api/v1/customers/{id}/status", "sales.modify", func(w http.ResponseWriter, r *http.Request) {
+	registerAPIHandler("PATCH /api/v1/customers/{id}/status", "sales.modify", func(w http.ResponseWriter, r *http.Request) {
 		id, err := uuid.Parse(r.PathValue("id"))
 		if err != nil {
 			WriteClientError(w, r, http.StatusBadRequest, "bad_request", "invalid customer id")
@@ -121,7 +126,7 @@ func RegisterRoutes(
 		writeJSON(w, http.StatusOK, profile)
 	})
 
-	RegisterAPIHandler(register, "POST /api/v1/products", "sales.modify", func(w http.ResponseWriter, r *http.Request) {
+	registerAPIHandler("POST /api/v1/products", "sales.modify", func(w http.ResponseWriter, r *http.Request) {
 		var input catalog.CreateProduct
 		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 			WriteError(w, r, err, http.StatusBadRequest)
@@ -134,7 +139,7 @@ func RegisterRoutes(
 		}
 		writeJSON(w, http.StatusCreated, item)
 	})
-	RegisterAPIHandler(register, "GET /api/v1/products/{id}", "sales.read", func(w http.ResponseWriter, r *http.Request) {
+	registerAPIHandler("GET /api/v1/products/{id}", "sales.read", func(w http.ResponseWriter, r *http.Request) {
 		id, err := uuid.Parse(r.PathValue("id"))
 		if err != nil {
 			WriteClientError(w, r, http.StatusBadRequest, "bad_request", "invalid product id")
@@ -147,7 +152,7 @@ func RegisterRoutes(
 		}
 		writeJSON(w, http.StatusOK, item)
 	})
-	RegisterAPIHandler(register, "GET /api/v1/products", "sales.read", func(w http.ResponseWriter, r *http.Request) {
+	registerAPIHandler("GET /api/v1/products", "sales.read", func(w http.ResponseWriter, r *http.Request) {
 		items, err := catalogService.GetSellableItems(r.Context())
 		if err != nil {
 			WriteError(w, r, err, http.StatusInternalServerError)
@@ -156,7 +161,7 @@ func RegisterRoutes(
 		writeJSON(w, http.StatusOK, items)
 	})
 
-	RegisterAPIHandler(register, "POST /api/v1/pricing/quotes", "sales.read", func(w http.ResponseWriter, r *http.Request) {
+	registerAPIHandler("POST /api/v1/pricing/quotes", "sales.read", func(w http.ResponseWriter, r *http.Request) {
 		var input pricing.PricingRequest
 		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 			WriteError(w, r, err, http.StatusBadRequest)
@@ -170,7 +175,7 @@ func RegisterRoutes(
 		writeJSON(w, http.StatusOK, breakdown)
 	})
 
-	RegisterAPIHandler(register, "POST /api/v1/quotations", "sales.create", func(w http.ResponseWriter, r *http.Request) {
+	registerAPIHandler("POST /api/v1/quotations", "sales.create", func(w http.ResponseWriter, r *http.Request) {
 		var input quotations.Quotation
 		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 			WriteError(w, r, err, http.StatusBadRequest)
@@ -183,7 +188,7 @@ func RegisterRoutes(
 		}
 		writeJSON(w, http.StatusCreated, created)
 	})
-	RegisterAPIHandler(register, "POST /api/v1/quotations/{id}/confirm", "sales.modify", func(w http.ResponseWriter, r *http.Request) {
+	registerAPIHandler("POST /api/v1/quotations/{id}/confirm", "sales.modify", func(w http.ResponseWriter, r *http.Request) {
 		id, err := uuid.Parse(r.PathValue("id"))
 		if err != nil {
 			WriteClientError(w, r, http.StatusBadRequest, "bad_request", "invalid quotation id")
@@ -197,7 +202,7 @@ func RegisterRoutes(
 		writeJSON(w, http.StatusOK, confirmed)
 	})
 
-	RegisterAPIHandler(register, "POST /api/v1/orders", "sales.create", func(w http.ResponseWriter, r *http.Request) {
+	registerAPIHandler("POST /api/v1/orders", "sales.create", func(w http.ResponseWriter, r *http.Request) {
 		var input orders.SalesOrder
 		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 			WriteError(w, r, err, http.StatusBadRequest)
@@ -210,7 +215,7 @@ func RegisterRoutes(
 		}
 		writeJSON(w, http.StatusCreated, created)
 	})
-	RegisterAPIHandler(register, "POST /api/v1/orders/{id}/confirm", "sales.modify", func(w http.ResponseWriter, r *http.Request) {
+	registerAPIHandler("POST /api/v1/orders/{id}/confirm", "sales.modify", func(w http.ResponseWriter, r *http.Request) {
 		id, err := uuid.Parse(r.PathValue("id"))
 		if err != nil {
 			WriteClientError(w, r, http.StatusBadRequest, "bad_request", "invalid order id")
@@ -223,7 +228,7 @@ func RegisterRoutes(
 		}
 		writeJSON(w, http.StatusOK, confirmed)
 	})
-	RegisterAPIHandler(register, "POST /api/v1/orders/{id}/approve", "sales.approve", func(w http.ResponseWriter, r *http.Request) {
+	registerAPIHandler("POST /api/v1/orders/{id}/approve", "sales.approve", func(w http.ResponseWriter, r *http.Request) {
 		id, err := uuid.Parse(r.PathValue("id"))
 		if err != nil {
 			WriteClientError(w, r, http.StatusBadRequest, "bad_request", "invalid order id")
@@ -245,7 +250,7 @@ func RegisterRoutes(
 		}
 		writeJSON(w, http.StatusOK, approved)
 	})
-	RegisterAPIHandler(register, "POST /api/v1/orders/{id}/cancel", "sales.modify", func(w http.ResponseWriter, r *http.Request) {
+	registerAPIHandler("POST /api/v1/orders/{id}/cancel", "sales.modify", func(w http.ResponseWriter, r *http.Request) {
 		id, err := uuid.Parse(r.PathValue("id"))
 		if err != nil {
 			WriteClientError(w, r, http.StatusBadRequest, "bad_request", "invalid order id")
@@ -258,7 +263,7 @@ func RegisterRoutes(
 		}
 		writeJSON(w, http.StatusOK, cancelled)
 	})
-	RegisterAPIHandler(register, "POST /api/v1/orders/{id}/deliveries", "sales.modify", func(w http.ResponseWriter, r *http.Request) {
+	registerAPIHandler("POST /api/v1/orders/{id}/deliveries", "sales.modify", func(w http.ResponseWriter, r *http.Request) {
 		orderID, err := uuid.Parse(r.PathValue("id"))
 		if err != nil {
 			WriteClientError(w, r, http.StatusBadRequest, "bad_request", "invalid order id")
@@ -280,7 +285,7 @@ func RegisterRoutes(
 		}
 		writeJSON(w, http.StatusCreated, created)
 	})
-	RegisterAPIHandler(register, "POST /api/v1/invoices", "sales.create", func(w http.ResponseWriter, r *http.Request) {
+	registerAPIHandler("POST /api/v1/invoices", "sales.create", func(w http.ResponseWriter, r *http.Request) {
 		var input struct {
 			Invoice invoicing.SalesInvoice `json:"invoice"`
 			Policy  string                 `json:"policy"`
@@ -296,7 +301,7 @@ func RegisterRoutes(
 		}
 		writeJSON(w, http.StatusCreated, created)
 	})
-	RegisterAPIHandler(register, "POST /api/v1/invoices/{id}/approve", "sales.approve", func(w http.ResponseWriter, r *http.Request) {
+	registerAPIHandler("POST /api/v1/invoices/{id}/approve", "sales.approve", func(w http.ResponseWriter, r *http.Request) {
 		id, err := uuid.Parse(r.PathValue("id"))
 		if err != nil {
 			WriteClientError(w, r, http.StatusBadRequest, "bad_request", "invalid invoice id")
@@ -316,7 +321,7 @@ func RegisterRoutes(
 		}
 		writeJSON(w, http.StatusOK, approved)
 	})
-	RegisterAPIHandler(register, "POST /api/v1/credit-notes", "sales.modify", func(w http.ResponseWriter, r *http.Request) {
+	registerAPIHandler("POST /api/v1/credit-notes", "sales.modify", func(w http.ResponseWriter, r *http.Request) {
 		var input struct {
 			CreditNote invoicing.CreditNote    `json:"credit_note"`
 			Original   *invoicing.SalesInvoice `json:"original"`
@@ -332,7 +337,7 @@ func RegisterRoutes(
 		}
 		writeJSON(w, http.StatusCreated, created)
 	})
-	RegisterAPIHandler(register, "POST /api/v1/debit-notes", "sales.modify", func(w http.ResponseWriter, r *http.Request) {
+	registerAPIHandler("POST /api/v1/debit-notes", "sales.modify", func(w http.ResponseWriter, r *http.Request) {
 		var input invoicing.DebitNote
 		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 			WriteError(w, r, err, http.StatusBadRequest)
@@ -345,7 +350,7 @@ func RegisterRoutes(
 		}
 		writeJSON(w, http.StatusCreated, created)
 	})
-	RegisterAPIHandler(register, "POST /api/v1/payments", "sales.modify", func(w http.ResponseWriter, r *http.Request) {
+	registerAPIHandler("POST /api/v1/payments", "sales.modify", func(w http.ResponseWriter, r *http.Request) {
 		var input payments.Payment
 		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 			WriteError(w, r, err, http.StatusBadRequest)
@@ -358,7 +363,7 @@ func RegisterRoutes(
 		}
 		writeJSON(w, http.StatusCreated, created)
 	})
-	RegisterAPIHandler(register, "POST /api/v1/payments/{id}/allocate", "sales.modify", func(w http.ResponseWriter, r *http.Request) {
+	registerAPIHandler("POST /api/v1/payments/{id}/allocate", "sales.modify", func(w http.ResponseWriter, r *http.Request) {
 		paymentID, err := uuid.Parse(r.PathValue("id"))
 		if err != nil {
 			WriteClientError(w, r, http.StatusBadRequest, "bad_request", "invalid payment id")
@@ -382,7 +387,7 @@ func RegisterRoutes(
 		}
 		writeJSON(w, http.StatusOK, allocated)
 	})
-	RegisterAPIHandler(register, "POST /api/v1/advances", "sales.modify", func(w http.ResponseWriter, r *http.Request) {
+	registerAPIHandler("POST /api/v1/advances", "sales.modify", func(w http.ResponseWriter, r *http.Request) {
 		var input payments.Payment
 		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 			WriteError(w, r, err, http.StatusBadRequest)
@@ -395,7 +400,7 @@ func RegisterRoutes(
 		}
 		writeJSON(w, http.StatusCreated, created)
 	})
-	RegisterAPIHandler(register, "POST /api/v1/refunds", "sales.modify", func(w http.ResponseWriter, r *http.Request) {
+	registerAPIHandler("POST /api/v1/refunds", "sales.modify", func(w http.ResponseWriter, r *http.Request) {
 		var input payments.Refund
 		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 			WriteError(w, r, err, http.StatusBadRequest)
@@ -408,7 +413,7 @@ func RegisterRoutes(
 		}
 		writeJSON(w, http.StatusCreated, created)
 	})
-	RegisterAPIHandler(register, "POST /api/v1/returns", "sales.create", func(w http.ResponseWriter, r *http.Request) {
+	registerAPIHandler("POST /api/v1/returns", "sales.create", func(w http.ResponseWriter, r *http.Request) {
 		var input returns.SalesReturn
 		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 			WriteError(w, r, err, http.StatusBadRequest)
@@ -421,7 +426,7 @@ func RegisterRoutes(
 		}
 		writeJSON(w, http.StatusCreated, created)
 	})
-	RegisterAPIHandler(register, "POST /api/v1/returns/{id}/approve", "sales.approve", func(w http.ResponseWriter, r *http.Request) {
+	registerAPIHandler("POST /api/v1/returns/{id}/approve", "sales.approve", func(w http.ResponseWriter, r *http.Request) {
 		id, err := uuid.Parse(r.PathValue("id"))
 		if err != nil {
 			WriteClientError(w, r, http.StatusBadRequest, "bad_request", "invalid return id")
@@ -434,7 +439,7 @@ func RegisterRoutes(
 		}
 		writeJSON(w, http.StatusOK, approved)
 	})
-	RegisterAPIHandler(register, "POST /api/v1/returns/{id}/inspect", "sales.modify", func(w http.ResponseWriter, r *http.Request) {
+	registerAPIHandler("POST /api/v1/returns/{id}/inspect", "sales.modify", func(w http.ResponseWriter, r *http.Request) {
 		id, err := uuid.Parse(r.PathValue("id"))
 		if err != nil {
 			WriteClientError(w, r, http.StatusBadRequest, "bad_request", "invalid return id")
@@ -447,7 +452,7 @@ func RegisterRoutes(
 		}
 		writeJSON(w, http.StatusOK, inspected)
 	})
-	RegisterAPIHandler(register, "POST /api/v1/returns/{id}/complete", "sales.modify", func(w http.ResponseWriter, r *http.Request) {
+	registerAPIHandler("POST /api/v1/returns/{id}/complete", "sales.modify", func(w http.ResponseWriter, r *http.Request) {
 		id, err := uuid.Parse(r.PathValue("id"))
 		if err != nil {
 			WriteClientError(w, r, http.StatusBadRequest, "bad_request", "invalid return id")
@@ -460,7 +465,7 @@ func RegisterRoutes(
 		}
 		writeJSON(w, http.StatusOK, completed)
 	})
-	RegisterAPIHandler(register, "POST /api/v1/returns/{id}/reject", "sales.modify", func(w http.ResponseWriter, r *http.Request) {
+	registerAPIHandler("POST /api/v1/returns/{id}/reject", "sales.modify", func(w http.ResponseWriter, r *http.Request) {
 		id, err := uuid.Parse(r.PathValue("id"))
 		if err != nil {
 			WriteClientError(w, r, http.StatusBadRequest, "bad_request", "invalid return id")
@@ -473,8 +478,8 @@ func RegisterRoutes(
 		}
 		writeJSON(w, http.StatusOK, rejected)
 	})
-	RegisterAPIHandler(register, "GET /api/v1/reports/sales-summary", "sales.read", func(w http.ResponseWriter, r *http.Request) {
-		scope, err := reportingScope(r)
+	registerAPIHandler("GET /api/v1/reports/sales-summary", "sales.read", func(w http.ResponseWriter, r *http.Request) {
+		scope, err := reportingScope(r, dependencies.Authorizer)
 		if err != nil {
 			WriteError(w, r, err, http.StatusForbidden)
 			return
@@ -495,8 +500,8 @@ func RegisterRoutes(
 		}
 		writeJSON(w, http.StatusOK, result)
 	})
-	RegisterAPIHandler(register, "GET /api/v1/reports/fulfillment-backlog", "sales.read", func(w http.ResponseWriter, r *http.Request) {
-		scope, err := reportingScope(r)
+	registerAPIHandler("GET /api/v1/reports/fulfillment-backlog", "sales.read", func(w http.ResponseWriter, r *http.Request) {
+		scope, err := reportingScope(r, dependencies.Authorizer)
 		if err != nil {
 			WriteError(w, r, err, http.StatusForbidden)
 			return
@@ -508,8 +513,8 @@ func RegisterRoutes(
 		}
 		writeJSON(w, http.StatusOK, result)
 	})
-	RegisterAPIHandler(register, "GET /api/v1/reports/commercial-aging", "sales.read", func(w http.ResponseWriter, r *http.Request) {
-		scope, err := reportingScope(r)
+	registerAPIHandler("GET /api/v1/reports/commercial-aging", "sales.read", func(w http.ResponseWriter, r *http.Request) {
+		scope, err := reportingScope(r, dependencies.Authorizer)
 		if err != nil {
 			WriteError(w, r, err, http.StatusForbidden)
 			return
@@ -526,18 +531,18 @@ func RegisterRoutes(
 
 }
 
-func reportingScope(r *http.Request) (security.Scope, error) {
+func reportingScope(r *http.Request, authorizer security.Authorizer) (security.Scope, error) {
 	if _, ok := security.FromContext(r.Context()); !ok {
 		return security.Scope{}, security.ErrUnauthorized
 	}
-	if err := security.NewAuthorizer().Authorize(r.Context(), "sales.read"); err != nil {
+	if err := authorizer.Authorize(r.Context(), "sales.read"); err != nil {
 		return security.Scope{}, err
 	}
-	return security.NewAuthorizer().ExtractScope(r.Context())
+	return authorizer.ExtractScope(r.Context())
 }
 
-func RegisterAPIHandler(register func(string, http.HandlerFunc), pattern, permission string, handler http.HandlerFunc) {
-	protected := httpmiddleware.Authorization(permission, handler)
+func RegisterAPIHandler(register func(string, http.HandlerFunc), authorizer security.Authorizer, pattern, permission string, handler http.HandlerFunc) {
+	protected := httpmiddleware.Authorization(authorizer, permission, handler)
 	register(pattern, protected.ServeHTTP)
 }
 

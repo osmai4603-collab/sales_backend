@@ -6,6 +6,9 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/audit"
+	"github.com/osmai4603-collab/sales_backend/internal/modules/fulfillment"
+	"github.com/osmai4603-collab/sales_backend/internal/modules/invoicing"
+	"github.com/osmai4603-collab/sales_backend/internal/modules/orders"
 	postgresadapter "github.com/osmai4603-collab/sales_backend/internal/modules/returns/internal/adapters/postgres"
 	returnapplication "github.com/osmai4603-collab/sales_backend/internal/modules/returns/internal/application"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/returns/internal/domain"
@@ -45,8 +48,15 @@ func NewReturnsServiceWithRepository(repo returnapplication.ReturnRepository) Re
 	return &returnsService{store: make(map[uuid.UUID]*SalesReturn), repo: repo}
 }
 
-func NewPostgresReturnsService(uow db.UnitOfWork, bus eventbus.EventBus, recorder audit.AuditRecorder, readers ...any) ReturnsService {
-	return postgresadapter.NewService(uow, bus, recorder, readers...)
+func NewPostgresReturnsService(
+	uow db.UnitOfWork,
+	bus eventbus.EventBus,
+	recorder audit.AuditRecorder,
+	invoiceReader invoicing.InvoiceReader,
+	deliveryReader fulfillment.DeliveryReader,
+	orderReader orders.OrderReader,
+) ReturnsService {
+	return postgresadapter.NewService(uow, bus, recorder, invoiceReader, deliveryReader, orderReader)
 }
 func (s *returnsService) RequestReturn(_ context.Context, ret *SalesReturn, quantitySnapshots ...map[uuid.UUID]decimal.Decimal) (*SalesReturn, error) {
 	returnable, previous := make(map[uuid.UUID]decimal.Decimal), make(map[uuid.UUID]decimal.Decimal)

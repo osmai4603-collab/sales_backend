@@ -37,6 +37,7 @@ type postgresInvoicingService struct {
 	audit          audit.AuditRecorder
 	orderReader    orders.OrderReader
 	customerReader customers.CustomerReader
+	authorizer     security.Authorizer
 }
 
 type orderLineSnapshot struct {
@@ -44,21 +45,27 @@ type orderLineSnapshot struct {
 	ordered, delivered, invoiced, price, discountPct, taxRate decimal.Decimal
 }
 
-func NewService(uow db.UnitOfWork, bus eventbus.EventBus, recorder audit.AuditRecorder, readers ...any) *postgresInvoicingService {
-	service := &postgresInvoicingService{
+func NewService(
+	uow db.UnitOfWork,
+	bus eventbus.EventBus,
+	recorder audit.AuditRecorder,
+	orderReader orders.OrderReader,
+	customerReader customers.CustomerReader,
+	authorizer security.Authorizer,
+) *postgresInvoicingService {
+	if authorizer == nil {
+		authorizer = security.NewAuthorizer()
+	}
+	if customerReader == nil {
+		customerReader = customers.NewPostgresCustomerReader()
+	}
+	if orderReader == nil {
+		orderReader = orders.NewPostgresOrderReader(customerReader, nil)
+	}
+	return &postgresInvoicingService{
 		uow: uow, bus: bus, audit: recorder,
-		customerReader: customers.NewPostgresCustomerReader(),
+		orderReader: orderReader, customerReader: customerReader, authorizer: authorizer,
 	}
-	service.orderReader = orders.NewPostgresOrderReader(service.customerReader)
-	for _, reader := range readers {
-		switch typed := reader.(type) {
-		case orders.OrderReader:
-			service.orderReader = typed
-		case customers.CustomerReader:
-			service.customerReader = typed
-		}
-	}
-	return service
 }
 
 func cloneInvoice(i *SalesInvoice) *SalesInvoice {
@@ -132,7 +139,7 @@ func (s *postgresInvoicingService) CreateInvoice(ctx context.Context, invoice *S
 	if !ok {
 		return nil, security.ErrUnauthorized
 	}
-	if err := security.NewAuthorizer().Authorize(ctx, "sales.create"); err != nil {
+	if err := s.authorizer.Authorize(ctx, "sales.create"); err != nil {
 		return nil, err
 	}
 	if invoice == nil {
@@ -261,7 +268,7 @@ func (s *postgresInvoicingService) ApproveAndPostInvoice(ctx context.Context, id
 	if !ok {
 		return nil, security.ErrUnauthorized
 	}
-	if err := security.NewAuthorizer().Authorize(ctx, "sales.approve"); err != nil {
+	if err := s.authorizer.Authorize(ctx, "sales.approve"); err != nil {
 		return nil, err
 	}
 	var result *SalesInvoice
@@ -288,7 +295,7 @@ func (s *postgresInvoicingService) ApproveAndPostInvoice(ctx context.Context, id
 			return err
 		}
 		rows.Close()
-		if err := security.NewAuthorizer().CheckSegregationOfDuties(ctx, "approve_invoice", i.CreatedBy); err != nil {
+		if err := s.authorizer.CheckSegregationOfDuties(ctx, "approve_invoice", i.CreatedBy); err != nil {
 			return ErrSegregationOfDuties
 		}
 		before := i.CommercialStatus
@@ -362,7 +369,7 @@ func (s *postgresInvoicingService) IssueCreditNote(ctx context.Context, note *Cr
 	if !ok {
 		return nil, security.ErrUnauthorized
 	}
-	if err := security.NewAuthorizer().Authorize(ctx, "sales.modify"); err != nil {
+	if err := s.authorizer.Authorize(ctx, "sales.modify"); err != nil {
 		return nil, err
 	}
 	if note == nil {
@@ -464,7 +471,7 @@ func (s *postgresInvoicingService) IssueDebitNote(ctx context.Context, note *Deb
 	if !ok {
 		return nil, security.ErrUnauthorized
 	}
-	if err := security.NewAuthorizer().Authorize(ctx, "sales.modify"); err != nil {
+	if err := s.authorizer.Authorize(ctx, "sales.modify"); err != nil {
 		return nil, err
 	}
 	if note == nil || note.OriginalInvoiceID == uuid.Nil || note.Total.LessThanOrEqual(decimal.Zero) {

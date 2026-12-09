@@ -1,6 +1,7 @@
 package pricing
 
 import (
+	"github.com/osmai4603-collab/sales_backend/internal/modules/catalog"
 	pricingpostgres "github.com/osmai4603-collab/sales_backend/internal/modules/pricing/internal/adapters/postgres"
 	pricingapplication "github.com/osmai4603-collab/sales_backend/internal/modules/pricing/internal/application"
 	pricingcontracts "github.com/osmai4603-collab/sales_backend/internal/modules/pricing/internal/contracts"
@@ -26,6 +27,6 @@ func NewPricingEngine() PricingEngine {
 	return pricingapplication.NewEngine()
 }
 
-func NewPostgresPricingEngine(uow db.UnitOfWork, readers ...any) PricingEngine {
-	return pricingpostgres.NewEngine(uow, readers...)
+func NewPostgresPricingEngine(uow db.UnitOfWork, catalogReader catalog.CatalogReader) PricingEngine {
+	return pricingpostgres.NewEngine(uow, catalogReader)
 }

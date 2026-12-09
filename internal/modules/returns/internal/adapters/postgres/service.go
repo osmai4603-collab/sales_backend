@@ -32,24 +32,27 @@ type postgresReturnsService struct {
 	orderReader    orders.OrderReader
 }
 
-func NewService(uow db.UnitOfWork, bus eventbus.EventBus, recorder audit.AuditRecorder, readers ...any) *postgresReturnsService {
-	service := &postgresReturnsService{
+func NewService(
+	uow db.UnitOfWork,
+	bus eventbus.EventBus,
+	recorder audit.AuditRecorder,
+	invoiceReader invoicing.InvoiceReader,
+	deliveryReader fulfillment.DeliveryReader,
+	orderReader orders.OrderReader,
+) *postgresReturnsService {
+	if invoiceReader == nil {
+		invoiceReader = invoicing.NewPostgresInvoiceReader()
+	}
+	if deliveryReader == nil {
+		deliveryReader = fulfillment.NewPostgresDeliveryReader(uow)
+	}
+	if orderReader == nil {
+		orderReader = orders.NewPostgresOrderReader(nil, nil)
+	}
+	return &postgresReturnsService{
 		uow: uow, bus: bus, audit: recorder,
-		invoiceReader:  invoicing.NewPostgresInvoiceReader(),
-		deliveryReader: fulfillment.NewPostgresDeliveryReader(uow),
-		orderReader:    orders.NewPostgresOrderReader(),
+		invoiceReader: invoiceReader, deliveryReader: deliveryReader, orderReader: orderReader,
 	}
-	for _, reader := range readers {
-		switch typed := reader.(type) {
-		case invoicing.InvoiceReader:
-			service.invoiceReader = typed
-		case fulfillment.DeliveryReader:
-			service.deliveryReader = typed
-		case orders.OrderReader:
-			service.orderReader = typed
-		}
-	}
-	return service
 }
 
 func cloneReturn(r *SalesReturn) *SalesReturn {

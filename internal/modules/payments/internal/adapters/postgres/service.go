@@ -35,21 +35,23 @@ type postgresPaymentService struct {
 	invoiceReader  invoicing.InvoiceReader
 }
 
-func NewService(uow db.UnitOfWork, bus eventbus.EventBus, recorder audit.AuditRecorder, readers ...any) *postgresPaymentService {
-	service := &postgresPaymentService{
+func NewService(
+	uow db.UnitOfWork,
+	bus eventbus.EventBus,
+	recorder audit.AuditRecorder,
+	customerReader customers.CustomerReader,
+	invoiceReader invoicing.InvoiceReader,
+) *postgresPaymentService {
+	if customerReader == nil {
+		customerReader = customers.NewPostgresCustomerReader()
+	}
+	if invoiceReader == nil {
+		invoiceReader = invoicing.NewPostgresInvoiceReader()
+	}
+	return &postgresPaymentService{
 		uow: uow, bus: bus, audit: recorder,
-		customerReader: customers.NewPostgresCustomerReader(),
-		invoiceReader:  invoicing.NewPostgresInvoiceReader(),
+		customerReader: customerReader, invoiceReader: invoiceReader,
 	}
-	for _, reader := range readers {
-		switch typed := reader.(type) {
-		case customers.CustomerReader:
-			service.customerReader = typed
-		case invoicing.InvoiceReader:
-			service.invoiceReader = typed
-		}
-	}
-	return service
 }
 
 func clonePayment(p *Payment) *Payment {

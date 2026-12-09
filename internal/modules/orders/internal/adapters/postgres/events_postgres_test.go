@@ -1,4 +1,4 @@
-package orders
+package postgres_test
 
 import (
 	"context"

@@ -88,7 +88,7 @@ func TestPostgresConcurrentDeliveriesRespectOrderedQuantity(t *testing.T) {
 			t.Fatalf("register %s handler: %v", eventType, err)
 		}
 	}
-	service := NewPostgresFulfillmentService(unitOfWork, bus, nil)
+	service := NewPostgresFulfillmentService(unitOfWork, bus, nil, nil)
 	authContext := security.WithContext(ctx, security.AuthContext{
 		UserID: userID, TenantID: tenantID, CompanyID: companyID, CorrelationID: uuid.NewString(),
 	})
