@@ -2,6 +2,13 @@
 
 > [!IMPORTANT]
 > وثيقة تصميم مستهدف. لا تفسّر أقسامها على أنها إثبات اكتمال التنفيذ؛ راجع [ARCH-010 وحالة الوحدات](MODULAR_MONOLITH_AND_DDD_MODULE_ANALYSIS.md#10-حالة-التنفيذ-الفعلية-implementation-status).
+
+## السلوك المنفذ والمثبت
+
+- المصادقة تستخدم JWT HS256 مع استخراج Tenant/Company وصلاحيات من قاعدة البيانات.
+- يثبت `NewCachedPermissionResolver` cache صلاحيات مع عزل النطاق ويستخدمه middleware التفويض.
+- يفرض HTTP وسياسة الوحدة على مستوى المسارات والعمليات الحساسة؛ وتبقى قواعد SoD مطبقة في تطبيقات الوحدة والـHTTP حسب المنفذ.
+- لا يوجد مسار webhook منتهي حاليًا رغم وجود إعداد `WEBHOOK_SECRET`؛ لا ينبغي توثيق قدرة webhooks كميزة جاهزة ما لم يُسجل المسار فعليًا.
 > **المسار المقترح في Go:** `internal/modules/security`  
 > **التصنيف الاستراتيجي:** Generic / Cross-Cutting Security Subdomain  
 > **المعمارية الداخلية:** Policy & Auth Middleware / Service

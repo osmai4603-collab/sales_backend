@@ -18,3 +18,10 @@ If the event is genuinely missing or the response was lost, queue it safely:
 ```bash
 go run ./cmd/admin reconcile
 ```
+
+## التحقق
+
+1. استعلم عن العنصر الجديد في `accounting_references` وبعده في `integration_outbox`.
+2. تأكد أن المفتاح الخارجي وحالة الحدث متطابقان مع نتيجة المحاسبة الفعلية.
+3. لا تعدل حالة الحدث يدويًا قبل التحقق من الاستعلام أو سجل المعالج الرسمي.
+4. بعد الإقرار، تحقق من توقف `sales_accounting_reconciliation_required_count` واستقرار حالة الـoutbox.

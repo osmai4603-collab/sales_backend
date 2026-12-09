@@ -25,6 +25,18 @@
 | **معمارية المنصة والتشغيل** | [architecture/PLATFORM_AND_RUNTIME_ARCHITECTURE.md](./architecture/PLATFORM_AND_RUNTIME_ARCHITECTURE.md) | Outbox والمعاملات والهجرات والمال والعامل والأدوات الإدارية |
 | **المراقبة وSLOs** | [operations/observability-and-slos.md](./operations/observability-and-slos.md) | Health وreadiness وcorrelation والسجلات والمقاييس والتنبيهات |
 | **عقد أخطاء OpenAPI** | [openapi/v1/errors-contract.md](./openapi/v1/errors-contract.md) | بنية الأخطاء والأكواد الدلالية وحالات HTTP |
+| **تدفق O2C وتنسيق الأحداث** | [architecture/O2C_WORKFLOW_AND_EVENT_CHOREOGRAPHY.md](./architecture/O2C_WORKFLOW_AND_EVENT_CHOREOGRAPHY.md) | رحلة المبيعات المتكاملة والـOutbox والمشتركين والارتدادات العكسية |
+| **القاموس وثوابت الدقة المالية** | [architecture/GLOSSARY_AND_FINANCIAL_INVARIANTS.md](./architecture/GLOSSARY_AND_FINANCIAL_INVARIANTS.md) | توحيد المصطلحات وقواعد المبالغ العشرية |
+
+## أدلة التشغيل والتقارير
+
+| النوع | الوثائق |
+| --- | --- |
+| التشغيل والنشر | [deployment-runbook.md](./operations/deployment-runbook.md)، [backup-recovery-runbook.md](./operations/backup-recovery-runbook.md) |
+| التشغيل التشخيصي | [dlq-replay-runbook.md](./operations/dlq-replay-runbook.md)، [reconciliation-runbook.md](./operations/reconciliation-runbook.md) |
+| التهيئة والمراقبة | [configuration-reference.md](./operations/configuration-reference.md)، [observability-and-slos.md](./operations/observability-and-slos.md) |
+| الجاهزية والأدلة | [PHASE6_RELEASE_READINESS.md](./reports/PHASE6_RELEASE_READINESS.md)، [phase6-acceptance-evidence.md](./evidences/phase6-acceptance-evidence.md) |
+| التدقيق المعماري | [ARCHITECTURE_AUDIT_REPORT_V2.md](./analysis/ARCHITECTURE_AUDIT_REPORT_V2.md)، [ARCHITECTURE_AUDIT_REPORT.md](./analysis/ARCHITECTURE_AUDIT_REPORT.md) |
 
 ---
 
