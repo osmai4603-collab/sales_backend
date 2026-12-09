@@ -21,6 +21,10 @@
 | **مراجع DDD والمعمارية** | [references/README.md](./references/README.md) | فهرس المراجع المعمارية والتنظيمية ومصادرها |
 | **تقرير التدقيق المعماري** | [analysis/ARCHITECTURE_AUDIT_REPORT.md](./analysis/ARCHITECTURE_AUDIT_REPORT.md) | سجل التدقيق المستقل، نقاط الانحراف، وإعادة التحقق الحالية |
 | **خطط المعالجة المعمارية** | [archive/plans/architecture-remediation/README.md](./archive/plans/architecture-remediation/README.md) | خارطة `ARCH-001` – `ARCH-010` والاعتماديات وبوابة الإغلاق |
+| **مرجع التهيئة وتشغيل البيئة** | [operations/configuration-reference.md](./operations/configuration-reference.md) | متغيرات البيئة وقيمها واستعمالها لكل عملية |
+| **معمارية المنصة والتشغيل** | [architecture/PLATFORM_AND_RUNTIME_ARCHITECTURE.md](./architecture/PLATFORM_AND_RUNTIME_ARCHITECTURE.md) | Outbox والمعاملات والهجرات والمال والعامل والأدوات الإدارية |
+| **المراقبة وSLOs** | [operations/observability-and-slos.md](./operations/observability-and-slos.md) | Health وreadiness وcorrelation والسجلات والمقاييس والتنبيهات |
+| **عقد أخطاء OpenAPI** | [openapi/v1/errors-contract.md](./openapi/v1/errors-contract.md) | بنية الأخطاء والأكواد الدلالية وحالات HTTP |
 
 ---
 
