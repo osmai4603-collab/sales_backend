@@ -1,0 +1,106 @@
+schema_version: "1.0"
+skill_version: "2.0.0"
+task_id: "P4-01/P4-02"
+phase_id: "P4"
+scope:
+  included:
+    - "P4 route-to-OpenAPI contract test"
+    - "P4 UX readiness and gap closure updates"
+    - "P4 ARD and execution gate records"
+  excluded:
+    - "GAP-007, GAP-010 through GAP-014 unless separately scoped"
+changed_files:
+  - path: "tests/contract/openapi_routes_contract_test.go"
+    change: "created"
+    reason: "Verify P2/P3 route and OpenAPI path parity"
+  - path: "docs/ux/00-overview.md"
+    change: "modified"
+    reason: "Update REL-002/REL-003 readiness and P1-P3 closure evidence"
+  - path: "docs/ux/decision-log.md"
+    change: "modified"
+    reason: "Close UX-RISK-001 through UX-RISK-006 with implementation evidence"
+  - path: "docs/ux/05-screen-specifications.md"
+    change: "modified"
+    reason: "Update screen readiness for closed P1-P3 gaps"
+  - path: "docs/ux/traceability.md"
+    change: "modified"
+    reason: "Update UIR-022 and UIR-032 exception status"
+  - path: "docs/ui-requirements/README.md"
+    change: "modified"
+    reason: "Update overall readiness and remaining scope"
+preserved_preexisting_changes:
+  - ".agent/skills/ux-experience-design-planner/*"
+  - "docs/ux/*"
+gate_results:
+  - gate_id: "G0"
+    status: "PASS"
+    checked_at: "2026-12-11T00:00:00Z"
+    executor: "GitHub Copilot"
+    action_or_command: "Plan and scope verification"
+    exit_code: 0
+    evidence_ref: "docs/plans/backend-ui-gaps-remediation/00-master-plan.md"
+    limitations: []
+  - gate_id: "G5"
+    status: "PASS"
+    checked_at: "2026-12-11T00:00:00Z"
+    executor: "GitHub Copilot"
+    action_or_command: "make vet && make test && make build && make phase6"
+    exit_code: 0
+    evidence_ref: "docs/ard/ARD-P4-01.md"
+    limitations: []
+risk:
+  score: 2
+  level: "MEDIUM"
+  factors:
+    remaining_backend_gaps: "GAP-007, GAP-010 through GAP-014"
+    independent_review: "Not available in this session"
+parallelism:
+  classification: "SEQUENTIAL"
+  ownership:
+    - "routes.go and openapi.yaml centrally coordinated"
+  constraints:
+    - "Preserve pre-existing UX and agent skill changes"
+evidence:
+  - evidence_id: "E-P4-001"
+    acceptance_criterion: "OpenAPI routes match routes.go"
+    type: "test"
+    source: "tests/contract/openapi_routes_contract_test.go"
+    created_at: "2026-12-11T00:00:00Z"
+    code_revision: "workspace"
+    status: "CURRENT"
+    result: "PASS"
+  - evidence_id: "E-P4-002"
+    acceptance_criterion: "Full verification suite"
+    type: "test"
+    source: "make vet && make test && make build && make phase6"
+    created_at: "2026-12-11T00:00:00Z"
+    code_revision: "workspace"
+    status: "CURRENT"
+    result: "PASS"
+tests:
+  - command: "go test ./tests/contract"
+    environment: "local"
+    exit_code: 0
+    result: "PASS"
+  - command: "make vet && make test && make build && make phase6"
+    environment: "local"
+    exit_code: 0
+    result: "PASS"
+independent_review:
+  required: true
+  reviewer: "unavailable"
+  result: "NOT_AVAILABLE"
+  findings: []
+integration:
+  pre_merge:
+    - "Contract parity test passes"
+    - "Architecture and phase6 tests pass"
+  post_merge: []
+blockers:
+  - "Human independent review"
+known_risks:
+  - "GAP-007, GAP-010 through GAP-014 remain outside P1-P4 scope"
+next_step: "Independent review, merge approval, and follow-up remediation plan for remaining gaps"
+commit:
+  id: "unavailable"
+  reason_if_unavailable: "No commit requested"

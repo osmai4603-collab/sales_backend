@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/quotations/internal/domain"
@@ -36,6 +37,7 @@ type QuotationService interface {
 	ConfirmQuotation(ctx context.Context, id uuid.UUID) (*Quotation, error)
 	CancelQuotation(ctx context.Context, id uuid.UUID) (*Quotation, error)
 	GetQuotationSnapshot(ctx context.Context, id uuid.UUID) (*Quotation, error)
+	ListQuotations(ctx context.Context, customerID uuid.UUID, status, query string, page, pageSize int) ([]Quotation, int, error)
 }
 
 type service struct {
@@ -97,6 +99,40 @@ func (s *service) CancelQuotation(_ context.Context, id uuid.UUID) (*Quotation, 
 		return nil, err
 	}
 	return quotation, nil
+}
+
+func (s *service) ListQuotations(_ context.Context, customerID uuid.UUID, status, query string, page, pageSize int) ([]Quotation, int, error) {
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 || pageSize > 200 {
+		pageSize = 20
+	}
+	items := make([]Quotation, 0)
+	for _, quotation := range s.store {
+		if customerID != uuid.Nil && quotation.CustomerID != customerID {
+			continue
+		}
+		if status != "" && string(quotation.Status) != status {
+			continue
+		}
+		if query != "" && !strings.Contains(strings.ToLower(quotation.QuotationNumber), strings.ToLower(query)) {
+			continue
+		}
+		copy := *quotation
+		copy.Lines = append([]QuotationLine(nil), quotation.Lines...)
+		items = append(items, copy)
+	}
+	total := len(items)
+	start := (page - 1) * pageSize
+	if start >= total {
+		return []Quotation{}, total, nil
+	}
+	end := start + pageSize
+	if end > total {
+		end = total
+	}
+	return items[start:end], total, nil
 }
 
 func (s *service) GetQuotationSnapshot(_ context.Context, id uuid.UUID) (*Quotation, error) {

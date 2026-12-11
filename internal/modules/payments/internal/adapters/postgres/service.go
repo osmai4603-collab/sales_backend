@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/google/uuid"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/audit"
@@ -150,7 +151,92 @@ func domainNewPayment(payment *Payment, auth security.AuthContext) (*Payment, er
 	return paymentdomain.NewPayment(payment.ID, auth.TenantID, auth.CompanyID, payment.CustomerID, payment.PaymentType, payment.Amount, payment.Currency, payment.IdempotencyKey)
 }
 
-func (s *postgresPaymentService) AllocatePayment(ctx context.Context, paymentID, allocationID, invoiceID, customerID, companyID uuid.UUID, currency, status string, openBalance, amount decimal.Decimal) (*Payment, error) {
+func (s *postgresPaymentService) ListPayments(ctx context.Context, status string, page, pageSize int) ([]*Payment, int, error) {
+	auth, ok := security.FromContext(ctx)
+	if !ok {
+		return nil, 0, security.ErrUnauthorized
+	}
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 || pageSize > 200 {
+		pageSize = 20
+	}
+	items := make([]*Payment, 0)
+	var total int
+	offset := (page - 1) * pageSize
+	err := s.uow.WithinTx(ctx, func(tx db.Tx) error {
+		where := "tenant_id=$1 AND company_id=$2"
+		args := []any{auth.TenantID, auth.CompanyID}
+		if status != "" {
+			where += " AND payment_type=$3"
+			args = append(args, status)
+		}
+		countRows, err := tx.Query(ctx, "SELECT count(*) FROM payments WHERE "+where, args...)
+		if err != nil {
+			return err
+		}
+		if countRows.Next() {
+			if err := countRows.Scan(&total); err != nil {
+				countRows.Close()
+				return err
+			}
+		}
+		countRows.Close()
+		listArgs := append(append([]any(nil), args...), pageSize, offset)
+		rows, err := tx.Query(ctx, `SELECT id,tenant_id,company_id,customer_id,payment_type,amount,currency,coalesce(idempotency_key,'') FROM payments WHERE `+where+` ORDER BY created_at DESC,id LIMIT $`+fmt.Sprint(len(args)+1)+` OFFSET $`+fmt.Sprint(len(args)+2), listArgs...)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			p := &Payment{}
+			if err := rows.Scan(&p.ID, &p.TenantID, &p.CompanyID, &p.CustomerID, &p.PaymentType, &p.Amount, &p.Currency, &p.IdempotencyKey); err != nil {
+				return err
+			}
+			items = append(items, p)
+		}
+		return rows.Err()
+	})
+	return items, total, err
+}
+func (s *postgresPaymentService) GetPayment(ctx context.Context, id uuid.UUID) (*Payment, error) {
+	auth, ok := security.FromContext(ctx)
+	if !ok {
+		return nil, security.ErrUnauthorized
+	}
+	var p *Payment
+	err := s.uow.WithinTx(ctx, func(tx db.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT id,tenant_id,company_id,customer_id,payment_type,amount,currency,coalesce(idempotency_key,'') FROM payments WHERE id=$1 AND tenant_id=$2 AND company_id=$3`, id, auth.TenantID, auth.CompanyID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		if !rows.Next() {
+			return ErrInvalidAllocationTarget
+		}
+		p = &Payment{}
+		if err := rows.Scan(&p.ID, &p.TenantID, &p.CompanyID, &p.CustomerID, &p.PaymentType, &p.Amount, &p.Currency, &p.IdempotencyKey); err != nil {
+			return err
+		}
+		rows.Close()
+		allocRows, err := tx.Query(ctx, `SELECT id,invoice_id,allocated_amount FROM payment_allocations WHERE payment_id=$1 AND tenant_id=$2 AND company_id=$3`, id, auth.TenantID, auth.CompanyID)
+		if err != nil {
+			return err
+		}
+		defer allocRows.Close()
+		for allocRows.Next() {
+			var a PaymentAllocation
+			if err := allocRows.Scan(&a.ID, &a.InvoiceID, &a.AllocatedAmount); err != nil {
+				return err
+			}
+			p.Allocations = append(p.Allocations, a)
+		}
+		return allocRows.Err()
+	})
+	return p, err
+}
+func (s *postgresPaymentService) AllocatePayment(ctx context.Context, paymentID, allocationID, invoiceID uuid.UUID, amount decimal.Decimal) (*Payment, error) {
 	auth, ok := security.FromContext(ctx)
 	if !ok {
 		return nil, security.ErrUnauthorized

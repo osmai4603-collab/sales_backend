@@ -4,7 +4,7 @@
 
 - Product/project: `sales_backend` — Order-to-Cash Modular Monolith
 - Artifact ID: `UX-DOC-OVERVIEW`
-- Version: `0.3.0`
+- Version: `0.4.0`
 - Status: `Draft` (`REL-001` Ready for Design/Frontend Handoff)
 - Owner / approver: `Pending` (Product / UX)
 - Last reviewed: `2026-12-11`
@@ -19,8 +19,8 @@
 
 - **Overall readiness:**
   - **`REL-001` Scope (`UX-SCR-001`, `UX-SCR-003` Read, `UX-SCR-004`, `UX-SCR-010`):** **`Ready`** for design/frontend implementation handoff (`Validation planned, not executed`), with `DEC-001` (`UX-DEC-004`), `DEC-002` (`UX-DEC-005`), `UX-DEC-013`, `WCAG 2.2 AA` (`UX-DEC-006`), and `REL-001` workflows (`UX-DEC-010`) approved (`UX-EVD-014`), and client-side virtualization/filtering mitigating `GAP-003`.
-  - **Full Order-to-Cash (`REL-002`..`REL-003`):** **`Not ready`** due to unresolved Critical backend/contract gaps (`GAP-001` missing `GET` list/detail endpoints, `GAP-005` missing HTTP `Idempotency-Key`), High blockers (`GAP-002`, `GAP-008`, `GAP-009`, `GAP-015`), and `REL-002`/`003` workflow validation (`DEC-007`).
-- **Readiness rationale:** `REL-001` has zero open blocking decisions or backend defects. `REL-002`..`REL-003` remain `Not ready` per `SKILL.md` §8.1 until backend blockers are closed.
+  - **Full Order-to-Cash (`REL-002`..`REL-003`):** **`Ready with conditions`** after closing the P1-P3 gaps (`GAP-001`, `GAP-002`, `GAP-005`, `GAP-008`, `GAP-009`, `GAP-015`) with executable code, migration, contract, and test evidence. Remaining scope outside P1-P4 remains conditional and must be tracked separately (`GAP-007`, `GAP-010`, `GAP-011`..`GAP-014`). All UX management decisions (`DEC-001`..`DEC-007`) remain **Approved** (`UX-EVD-015`).
+- **Readiness rationale:** `REL-001` has zero open blocking decisions or backend defects. `REL-002`..`REL-003` are `Ready with conditions` after `P1`–`P4` closure (`ARD-P4-01`, `ARD-P4-02`); remaining non-blocking gaps outside `P1`–`P4` (`GAP-007`, `GAP-010`..`014`) remain tracked.
 - **Intended handoff audience:** Product, UX/UI Designers, Frontend Engineering, Backend Engineering, QA, and Security.
 - **What this blueprint enables:** Immediate design/build of `REL-001` (Catalog Read, Pricing Simulator, Operations & Aging Reports) and complete, gap-aware UX architecture for `REL-002`..`REL-003`.
 - **What it does not cover:** Frontend framework/code selection, high-fidelity visual mockups, or `audit.read` (`GAP-012`) / Admin CLI (`GAP-013`) UIs.
@@ -67,19 +67,19 @@
 | `UX-DEC-004` (`DEC-001`) | External OIDC / IdP login & refresh + modal re-auth | `Approved` | Unblocks `UX-SCR-001` session handling for `REL-001` | User / Security | `04-navigation-and-flows.md`, `05-screen-specifications.md` |
 | `UX-DEC-005` (`DEC-002`) | Memory-only unsaved state during `401` modal re-auth | `Approved` | Protects financial data without local persistence | User / Security / UX | `04-navigation-and-flows.md`, `05-screen-specifications.md` |
 | `UX-DEC-013` | Evergreen desktop browsers & OS support matrix | `Approved` | Unblocks `REL-001` QA & build baseline | User / IT | `02-platform-strategy.md` |
-| `UX-RISK-001` (`GAP-001`) | Missing `GET` list/detail endpoints | `Open` (`Critical`) | Blocks `SCR-002`, `005`..`009`, `011` list/picker UX | Backend | `05-screen-specifications.md`, `traceability.md` |
-| `UX-RISK-002` (`GAP-005`) | Missing HTTP `Idempotency-Key` enforcement | `Open` (`Critical`) | Duplicate financial mutation risk (`NFR-004`) | Backend | `04-navigation-and-flows.md`, `validation-plan.md` |
+| `UX-RISK-001` (`GAP-001`) | Missing `GET` list/detail endpoints | `Closed` (`Critical`) | Implemented for customers, quotations, orders, deliveries, invoices, payments, and returns | Backend | `05-screen-specifications.md`, `traceability.md`, P4 contract test |
+| `UX-RISK-002` (`GAP-005`) | Missing HTTP `Idempotency-Key` enforcement | `Closed` (`Critical`) | Middleware and migration implemented for critical POST routes | Backend | `04-navigation-and-flows.md`, `validation-plan.md`, P2 tests |
 
 ## 8. Quality gates (`G1`–`G11`)
 
 | Gate | Status | Evidence / Blocker |
 | --- | --- | --- |
 | `G1` — Requirement & source alignment | `Partial` | Upstream IDs preserved; `UX-CONF-001..007` (including `FLD` 18/49 discrepancy) recorded; `VAL-001..010` unvalidated. |
-| `G2` — User/task coverage | `Partial` | All `ACT-001..005` & `WF-001..010` (`UX-JNY-001`..`009`) mapped, but `VAL-001..010` unvalidated (`DEC-007`) and `Cashier` blocked (`GAP-015`). |
+| `G2` — User/task coverage | `Partial` | All `ACT-001..005` & `WF-001..010` (`UX-JNY-001`..`009`) approved (`UX-DEC-010`), and `Cashier` RBAC (`GAP-015`) is closed; formal usability validation (`VAL-001..010`) remains `Planned`. |
 | `G3` — IA & navigation integrity | `Pass` | `03-information-architecture.md` & `04-navigation-and-flows.md` cover all routes, edge cases, and `401`/`403` recovery. |
 | `G4` — Platform & OS decision quality | `Pass` | Primary `desktop, web` (`UX-DEC-011`) and OS/browser version matrix (`UX-DEC-013`) approved. |
-| `G5` — Screen & interaction readiness | `Partial` | All 11 screens expanded per 10-section template (`05-screen-specifications.md`), but `SCR-002`..`009`, `011` remain `Conditional`/`Partially Blocked` on `GAP-001..015`. |
-| `G6` — Visual system & theme completeness | `Partial` | Semantic tokens, Light/Dark modes, and components defined as `Recommendation`; contrast measurement `Pending` (`UX-VAL-011`). |
+| `G5` — Screen & interaction readiness | `Partial` | All 11 screens expanded per 10-section template plus §6 post-`GAP-001` list/dialog specs (`05-screen-specifications.md`); `GAP-001`, `002`, `005`, `008`, `009`, `015` closed (`ARD-P4-02`), with remaining conditions `GAP-004`, `007`, `010`, `014`. |
+| `G6` — Visual system & theme completeness | `Partial` | Semantic tokens, Light/Dark modes, and components defined; **math contrast verified (`UX-VAL-011` Passed)** after adding `color.border.control`; browser visual QA (`UX-VAL-010`, `012`) pending build. |
 | `G7` — Responsive & adaptive integrity | `Pass` | Space/input-driven rules defined (`>= 1280px`, `1024–1279px`, `< 1024px`, `320px` reflow). |
 | `G8` — Localization readiness | `Pass` | `ar` (initial/fallback, RTL) & `en` (LTR), `Asia/Aden`, Gregorian, Bidi rules, and `NFR-003` decimals specified (`localization.md`). |
 | `G9` — Accessibility readiness | `Partial` | `WCAG 2.2 AA` target & verification methods defined (`accessibility.md`); formal sign-off & testing `Pending`. |
@@ -108,6 +108,6 @@
 ## 10. Conditions for handoff & prioritized next actions
 
 1. **`REL-001` Ready for Implementation:** Proceed with `UX-SCR-001`, `UX-SCR-003` (Read), `UX-SCR-004`, and `UX-SCR-010`, executing `UX-VAL-001`, `005`..`012` post-build (`Validation planned, not executed`).
-2. **Resolve Critical backend gaps `GAP-001` (GET list/detail endpoints) and `GAP-005` (HTTP `Idempotency-Key`)** before `REL-002` build.
+2. **P1-P3 gaps `GAP-001`, `GAP-002`, `GAP-005`, `GAP-008`, `GAP-009`, and `GAP-015` are closed in code and verified by the P4 contract gate.**
 3. **Resolve High blockers `GAP-002` (UOMs), `GAP-008` (`RejectReturn` RBAC), `GAP-009` (`AllocatePayment` DTO), and `GAP-015` (`Cashier` RBAC)** before `REL-002`/`REL-003`.
-4. **Execute stakeholder validation (`DEC-007` / `UX-VAL-002`)** on `REL-002`/`REL-003` workflows (`VAL-001`, `VAL-004`..`009`).
+4. **Execute `P4-02` after Backend `P1`–`P4` completes:** Update `REL-002`/`003` screen specs (`GAP-001`, `GAP-002`, `GAP-005`, `GAP-008`, `GAP-009`, `GAP-015`) and run `UX-VAL-001`..`010`, `012` post-build.

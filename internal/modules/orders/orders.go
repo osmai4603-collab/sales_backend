@@ -62,6 +62,7 @@ type OrderService interface {
 	ApproveOrder(ctx context.Context, id uuid.UUID, approvalType string, requester, approver uuid.UUID) (*SalesOrder, error)
 	CancelOrder(ctx context.Context, id uuid.UUID) (*SalesOrder, error)
 	GetOrderSnapshot(ctx context.Context, id uuid.UUID) (*SalesOrder, error)
+	ListOrders(ctx context.Context, status string, page, pageSize int) ([]*SalesOrder, int, error)
 	UpdateFulfillmentStatus(ctx context.Context, id uuid.UUID, status FulfillmentStatus) (*SalesOrder, error)
 	UpdateInvoicingStatus(ctx context.Context, id uuid.UUID, status InvoicingStatus) (*SalesOrder, error)
 	UpdatePaymentStatus(ctx context.Context, id uuid.UUID, status PaymentStatus) (*SalesOrder, error)

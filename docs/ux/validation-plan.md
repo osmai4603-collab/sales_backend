@@ -42,7 +42,7 @@
 | `UX-VAL-008` | Verify `ar` (RTL) & `en` (LTR) + Bidi isolation | `UX-SCR-001`..`011` | Desktop + Adaptive | `ar` + `en` | Light + Dark | Locale QA audit | `High` | UX / QA | `Not run` |
 | `UX-VAL-009` | Verify `WCAG 2.2 AA` accessibility (`UX-DEC-006`) | `UX-SCR-001`..`011` | Desktop Web | `ar` + `en` | Light + Dark | Automated + Manual + SR | `High` | UX / QA | `Not run` |
 | `UX-VAL-010` | Verify Light & Dark theme parity | `UX-SCR-001`..`011` / `design.md` | Desktop Web | `ar` | Light + Dark | Manual visual QA | `Medium` | UX / QA | `Not run` |
-| `UX-VAL-011` | Verify Light/Dark token contrast ratios | `design.md` §2.1 | Desktop Web | `ar` + `en` | Light + Dark | Automated contrast check | `High` | UX / QA | `Not run` |
+| `UX-VAL-011` | Verify Light/Dark token contrast ratios | `design.md` §2.1 | Desktop Web | `ar` + `en` | Light + Dark | Mathematical WCAG 2.2 luminance check | `High` | UX / QA | `Passed` (`UX-EVD-015`) |
 | `UX-VAL-012` | Verify Arabic/Latin font rendering & `tabular-nums` | `design.md` §2.2 | Desktop Web | `ar` + `en` | Light + Dark | Manual visual QA | `Medium` | UX / Frontend | `Not run` |
 
 ## 4. Detailed validation cases (Key Critical/High cases)
@@ -91,4 +91,5 @@
 
 ## 7. Results summary
 
-`Validation planned, not executed.` No tests have been run in this planning phase.
+| `UX-VAL-011` | `Passed` (spec math verified) | `color.border.control` added | `Medium` | `UX-EVD-015` | Post-build browser QA (`UX-VAL-010`) |
+> **Note:** `UX-VAL-001`..`010`, `012` remain `Validation planned, not executed` until frontend build exists.

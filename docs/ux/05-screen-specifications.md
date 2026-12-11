@@ -18,8 +18,8 @@
 - **Total in-scope screens:** 11 (`UX-SCR-001`..`UX-SCR-011`, preserving upstream `SCR-001`..`SCR-011`).
 - **Readiness breakdown:**
   - `Ready` (backend-verified & decisions closed): `UX-SCR-001` (Session & Scope Guard), `UX-SCR-003` (Catalog Read-only; `GAP-003` client-side mitigation), `UX-SCR-004` (Pricing Simulator, `GAP-004` PascalCase note), `UX-SCR-010` (Reports).
-  - `Conditional` (requires closing `GAP-001`..`GAP-007`, `GAP-010`, `GAP-014`): `UX-SCR-002`, `UX-SCR-003` (Create), `UX-SCR-005`, `UX-SCR-006`, `UX-SCR-007`, `UX-SCR-008`.
-  - `Partially Blocked`: `UX-SCR-009` (`AllocatePayment` blocked by `GAP-009`; `Cashier` blocked by `GAP-015`), `UX-SCR-011` (`RejectReturn` blocked by `GAP-008`).
+  - `Ready with conditions`: `UX-SCR-002`, `UX-SCR-005`..`UX-SCR-009`, `UX-SCR-011` for the P1-P3 capabilities closed by evidence. Remaining conditions are outside the P1-P3 scope (`GAP-007`, `GAP-010`, `GAP-014`) where applicable.
+  - `Partially conditional`: `UX-SCR-006` and quotation/administrative surfaces retain remaining `GAP-007`, `GAP-010`, `GAP-011`..`GAP-014` risks until separately resolved.
 - **Platform coverage:** Desktop-primary Responsive Web (`>= 1024px`); adaptive secondary (`< 1024px`).
 - **Locale/theme coverage:** Arabic (`ar`, `RTL`, initial & fallback) and English (`en`, `LTR`); Light and Dark themes (first-class).
 
@@ -289,3 +289,47 @@
 8. **Responsive & platform:** `< 1024px` vertical stepper.
 9. **Localization & accessibility:** Icon+text stepper (`WCAG 1.4.1`), `ar`/`en`.
 10. **Validation & traceability:** `AC-026`, `AC-027`; `UX-VAL-003`, `UX-VAL-004`; Risks: `GAP-001`, `GAP-005`, `GAP-008`.
+
+---
+
+## 6. Post-`GAP-001` List, Filter, & Unblocked Dialog Specifications (`Ready` — Verified `P1`/`P3`)
+
+> [!NOTE]
+> Backend remediation (`P1`, `P3-01`..`P3-04`, and `P4-01`) is **verified complete** via [`docs/ard/ARD-P4-01.md`](../ard/ARD-P4-01.md) and [`docs/ard/ARD-P4-02.md`](../ard/ARD-P4-02.md). `GAP-001`, `GAP-002`, `GAP-005`, `GAP-008`, `GAP-009`, and `GAP-015` are **Closed**. Remaining unrelated gaps (`GAP-007`, `GAP-010`, `GAP-011`..`GAP-014`) remain tracked as conditions.
+
+### 6.1 Standard Pagination & Search Contract (`UX-CMP-003` — `P3-01`)
+
+Applies uniformly to all post-`GAP-001` list views (`UX-SCR-002`, `005`..`009`, `011`):
+
+- **Query parameters:** `page` (integer `>= 1`, default `1`), `page_size` (integer `1..200`, default `20` per `UX-DEC-008`), `q` (optional search string, debounced `300ms`), `status` (optional enum filter), plus screen-specific foreign-key filters below.
+- **Response envelope:** `{ items: [...], page, page_size, total }`.
+- **Empty vs. No-Results states:**
+  - `Empty` (`total == 0` with no active filters/search): show domain empty state + primary Create CTA (if user has `sales.create`/`sales.modify`).
+  - `No Results` (`total == 0` with active `q` or filter): show "No matching records" + one-click **Reset Filters** CTA.
+- **Validation guard:** Client prevents `page < 1` or `page_size > 200`; if server returns `400 bad_request`, reset to `page=1, page_size=20` and surface inline warning.
+
+### 6.2 Post-`GAP-001` List, Column, & Filter Matrix
+
+| Screen ID | Target Endpoint (`P3`) | Table Columns (`UX-CMP-003`, RTL/LTR ordered) | Filters & Search (`q` / params) | Default Sort | Primary Row Action | Current Status |
+| --- | --- | --- | --- | --- | --- | --- |
+| `UX-SCR-002` | `GET /api/v1/customers` | `CustomerCode` (`ltr`), `Name`, `DefaultCurrency`, `PaymentTermsDays`, `Status` (badge), `CreatedAt` (`YYYY-MM-DD`) | `q` (Name / `CustomerCode`), `status` (`Active`/`Suspended`/`Blocked`) | `Name` asc / `CreatedAt` desc | Open profile / Start Order | `Ready` (`GAP-001` Closed) |
+| `UX-SCR-005` | `GET /api/v1/quotations` | `QuotationNumber` (`ltr`), `Customer` (`customer_id`), `IssueDate`, `ValidUntil`, `Total` (`tabular-nums`), `Status` (badge) | `q` (`QuotationNumber`), `customer_id`, `status` (`Draft`/`Confirmed`/`Expired`) | `IssueDate` desc | Open detail / Confirm | `Ready with conditions` (`GAP-014`) |
+| `UX-SCR-006` | `GET /api/v1/orders` | `OrderNumber` (`ltr`), `Customer`, `OrderStatus`, `FulfillmentStatus`, `InvoicingStatus`, `PaymentStatus`, `Total` (`tabular-nums`), `CreatedAt` | `q` (`OrderNumber`), `customer_id`, `status` (`order_status` / approval pending) | `CreatedAt` desc | Open workspace / Approve | `Ready with conditions` (`GAP-007`, `010`, `011`) |
+| `UX-SCR-007` | `GET /api/v1/deliveries` | `DeliveryNumber` (`ltr`), `OrderID` (`ltr`), `DeliveredAt` (`YYYY-MM-DD`), `LineCount`, `Status` | `q` (`DeliveryNumber`), `order_id` | `DeliveredAt` desc | Inspect immutable delivery | `Ready` (`GAP-001` Closed) |
+| `UX-SCR-008` | `GET /api/v1/invoices` | `InvoiceNumber` (`ltr`), `OrderID` (`ltr`), `CommercialStatus` (badge), `AccountingStatus` (badge), `Total` (`tabular-nums`), `IssuedAt` | `q` (`InvoiceNumber`), `order_id`, `status` (`DRAFT`/`COMMERCIAL_POSTED`) | `IssuedAt` desc | Open invoice / Post / Issue Note | `Ready` (`GAP-001` Closed) |
+| `UX-SCR-009` | `GET /api/v1/payments` | `PaymentRef` (`ltr`), `Customer`, `PaymentType` (`PAYMENT`/`ADVANCE`), `Amount` (`tabular-nums`), `UnallocatedBalance` (`tabular-nums`), `ReceivedAt` | `q` (`PaymentRef`), `customer_id`, `status` / type | `ReceivedAt` desc | Allocate / Refund | `Ready` (`GAP-001`/`009`/`015` Closed) |
+| `UX-SCR-011` | `GET /api/v1/returns` | `ReturnNumber` (`ltr`), `InvoiceID` (`ltr`), `Status` (`Requested`/`Approved`/`Inspected`/`Completed`/`Rejected`), `CreditNoteID` (`ltr`), `CreatedAt` | `q` (`ReturnNumber`), `invoice_id`, `status` | `CreatedAt` desc | Open lifecycle stepper | `Ready` (`GAP-001`/`008` Closed) |
+
+### 6.3 Unblocked Dialog Specifications (`GAP-009` & `GAP-008` Closed)
+
+1. **`UX-SCR-009` — `AllocatePayment` Dialog / Tab (`Ready` — `GAP-009` Closed):**
+   - **Preconditions:** Payment selected with `UnallocatedBalance > 0`; user holds `sales.modify` (`ACT-002` / `ACT-004` after `GAP-015`); clean `AllocatePayment` contract verified in `openapi.yaml`.
+   - **Content:** Payment header (`Amount`, `Currency`, `UnallocatedBalance` in `UX-CMP-004` `tabular-nums`) + selectable customer open invoices table (`InvoiceNumber`, `CommercialStatus == COMMERCIAL_POSTED`, `OpenBalance`, `AllocateAmount` input).
+   - **Validation & Safety:** Enforce `sum(AllocateAmount) <= UnallocatedBalance`, each `AllocateAmount > 0` and `<= invoice.OpenBalance`, currency match, and `CurrencyPlaces` precision (`NFR-003`). Generate client `idempotency_key` (`NFR-004`, no auto-retry on timeout).
+   - **States:** `Idle`, `Validating` (client sum check), `Submitting` (`aria-busy`), `Allocated` (refreshes balances), `409 Conflict` (stale balance reload), `422 Validation Error`.
+
+2. **`UX-SCR-011` — `RejectReturn` Confirmation Modal (`UX-CMP-007` — `Ready` — `GAP-008` Closed):**
+   - **Preconditions:** Return status is `Requested` or `Approved` (not `Completed`/`Rejected`); user holds unified permission (`sales.approve` per `P1-02` alignment); `GAP-008` closed.
+   - **Content:** Irreversible action warning (`Danger` variant), `ReturnNumber` (`dir="ltr"`), optional/required rejection reason textarea (`max 500 chars` with live character counter).
+   - **Actions:** `Confirm Reject` (`Danger`, triggers `POST /api/v1/returns/{id}/reject` with `idempotency_key`) and `Cancel` (restores focus to trigger button).
+   - **States:** `Confirming`, `Submitting` (locks button), `Rejected` (terminal badge; disables `Approve`/`Inspect`/`Complete`), `403 Forbidden`, `409 Conflict` (status already transitioned).

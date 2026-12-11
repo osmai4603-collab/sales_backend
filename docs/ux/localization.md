@@ -63,6 +63,59 @@
 - **Translation owner & review:** `Pending` assignment (Product + Domain reviewer).
 - **Untranslated-content policy:** Fall back to `ar` (`UX-DEC-007`); never expose raw i18n keys (e.g., `orders.status.pending`) in UI.
 
+### 5.1 Critical UI Copy & Error Message Glossary (`ar` / `en`)
+
+| Message Key / Trigger | Arabic (`ar`, Initial/Fallback) | English (`en`) | Placeholder / Bidi Rules |
+|---|---|---|---|
+| `err.401.session_expired` | انتهت صلاحية الجلسة. تم حفظ بياناتك مؤقتًا؛ يُرجى إعادة المصادقة للمتابعة. | Your session has expired. Your unsaved input is held in memory; please re-authenticate to continue. | Trigger OIDC/IdP modal (`UX-DEC-004`, `UX-DEC-005`). |
+| `err.403.forbidden` | ليس لديك صلاحية لتنفيذ هذا الإجراء. رمز التتبع: `<bdi dir="ltr">{correlation_id}</bdi>` | You do not have permission to perform this action. Correlation ID: `{correlation_id}` | Include copy button (`NFR-002`). |
+| `err.403.sod_blocked` | لا يمكن اعتماد هذا المستند لأنك منشئه/طالبه (قاعدة فصل المهام). | You cannot approve this document because you created or requested it (Segregation of Duties). | Show on disabled `Approve` button (`UX-PRIN-003`). |
+| `err.409.credit_blocked` | تعذر المتابعة: العميل محظور ائتمانيًا أو تجاوز الحد الائتماني المسموح. | Cannot proceed: customer is credit-blocked or exceeds the allowed credit limit. | Link to order/customer context (`SCR-006`). |
+| `err.409.version_conflict` | تم تعديل هذا السجل من مستخدم آخر. يُرجى تحديث البيانات والمحاولة مرة أخرى. | This record was updated by another user. Please reload the latest data and try again. | Offer one-click Reload (`SCR-006`). |
+| `err.409.quotation_expired` | انتهت صلاحية عرض السعر ولا يمكن تأكيده. | This quotation has expired and can no longer be confirmed. | Disable `Confirm` (`SCR-005`). |
+| `err.timeout.no_auto_retry` (`NFR-004`) | انتهت مهلة الاتصال قبل تأكيد النتيجة. لمنع التكرار المالي، لم تتم إعادة الإرسال تلقائيًا؛ تحقق من حالة السجل أولًا. | Connection timed out before confirmation. To prevent duplicate financial records, no automatic retry was sent; please verify record status first. | Mandatory on `SCR-002`, `006`..`009`, `011`. |
+| `info.reports.async_projection` (`NFR-005`) | تعتمد أرقام التقارير على إسقاطات شبه آنية وقد تتأخر لحظيًا عن آخر عملية. | Report figures are sourced from near-real-time projections and may lag briefly behind the latest transaction. | Show with manual Refresh button (`SCR-010`). |
+| `info.blocker.allocate_gap009` | تخصيص الدفعات على الفواتير معطّل مؤقتًا لحين تحديث عقد الخادم (`GAP-009`). | Payment allocation to invoices is temporarily unavailable pending backend contract update (`GAP-009`). | `SCR-009` (`UX-CMP-008`). |
+| `info.blocker.reject_gap008` | رفض المرتجع معطّل مؤقتًا لحين توحيد صلاحيات الخادم (`GAP-008`). | Return rejection is temporarily unavailable pending backend permission alignment (`GAP-008`). | `SCR-011` (`UX-CMP-008`). |
+
+### 5.2 `REL-001` Screen Copy & Labels Glossary (`UX-SCR-001`, `003`, `004`, `010`)
+
+Ready-to-implement bilingual UI labels for all `REL-001` (`Ready`) screens:
+
+| Screen | Key | Arabic (`ar`, Initial/Fallback) | English (`en`) | Usage / Bidi Note |
+|---|---|---|---|---|
+| `UX-SCR-001` | `shell.skip_to_content` | التخطي إلى المحتوى الرئيسي | Skip to main content | Keyboard landmark (`WCAG 2.4.1`) |
+| `UX-SCR-001` | `shell.scope_badge` | المستأجر: `<bdi dir="ltr">{tenant_id}</bdi>` · الشركة: `<bdi dir="ltr">{company_id}</bdi>` | Tenant: `{tenant_id}` · Company: `{company_id}` | Top utility bar (`UIR-001`) |
+| `UX-SCR-001` | `shell.nav.reports` | التقارير والعمليات | Reports & Operations | Default landing (`UX-IA-002`) |
+| `UX-SCR-001` | `shell.nav.catalog` | كتالوج المنتجات | Product Catalog | `UX-IA-005` |
+| `UX-SCR-001` | `shell.nav.pricing` | محاكي التسعير | Pricing Simulator | `UX-IA-006` |
+| `UX-SCR-001` | `shell.action.reauth` | إعادة المصادقة | Re-authenticate | OIDC/IdP modal CTA (`UX-DEC-004`) |
+| `UX-SCR-001` | `shell.action.copy_correlation` | نسخ رمز التتبع | Copy Correlation ID | `UX-CMP-006` (`NFR-002`) |
+| `UX-SCR-003` | `catalog.title` | كتالوج المنتجات | Product Catalog | Page heading |
+| `UX-SCR-003` | `catalog.search_placeholder` | ابحث بالرمز (SKU) أو اسم المنتج... | Search by SKU or product name... | Client-side search (`GAP-003`) |
+| `UX-SCR-003` | `catalog.col.sku` | رمز المنتج (`SKU`) | SKU | Cell `dir="ltr"` |
+| `UX-SCR-003` | `catalog.col.name` | اسم المنتج | Product Name | Primary column |
+| `UX-SCR-003` | `catalog.col.item_type` | نوع الصنف | Item Type | Filterable column |
+| `UX-SCR-003` | `catalog.col.tax_code` | رمز الضريبة | Tax Code | Cell `dir="ltr"` |
+| `UX-SCR-003` | `catalog.col.sellable` | قابل للبيع | Sellable | Boolean badge (`نعم` / `لا`, `Yes` / `No`) |
+| `UX-SCR-003` | `catalog.action.open_simulator` | فتح في محاكي التسعير | Open in Pricing Simulator | Secondary row action (`UX-NAV-005`) |
+| `UX-SCR-003` | `catalog.empty.no_results` | لا توجد منتجات مطابقة للتصفية الحالية. | No products match the current filters. | Pair with `إعادة ضبط الفلاتر` / `Reset Filters` |
+| `UX-SCR-004` | `pricing.title` | محاكي التسعير | Pricing Simulator | Page heading |
+| `UX-SCR-004` | `pricing.action.calculate` | احتساب السعر | Calculate Quote | Primary CTA |
+| `UX-SCR-004` | `pricing.action.add_line` | إضافة سطر | Add Line | Line grid action |
+| `UX-SCR-004` | `pricing.summary.subtotal` | المجموع الفرعي | Subtotal | `tabular-nums` `dir="ltr"` |
+| `UX-SCR-004` | `pricing.summary.line_discount` | خصم السطور | Line Discount Total | `tabular-nums` `dir="ltr"` |
+| `UX-SCR-004` | `pricing.summary.doc_discount` | خصم المستند | Document Discount Total | `tabular-nums` `dir="ltr"` |
+| `UX-SCR-004` | `pricing.summary.tax_total` | إجمالي الضريبة | Tax Total | `tabular-nums` `dir="ltr"` |
+| `UX-SCR-004` | `pricing.summary.total` | الإجمالي النهائي | Total | Sticky summary (`NFR-003`) |
+| `UX-SCR-004` | `pricing.badge.approval_required` | يتطلب اعتماد المدير للخصم | Requires Discount Approval | Warning icon + text (`WCAG 1.4.1`) |
+| `UX-SCR-010` | `reports.title` | تقارير العمليات وأعمار الديون | Sales Operations & Aging Reports | Page heading |
+| `UX-SCR-010` | `reports.tab.sales_summary` | ملخص المبيعات | Sales Summary | Params: `from`, `to` (`YYYY-MM-DD`) |
+| `UX-SCR-010` | `reports.tab.backlog` | متأخرات التسليم | Fulfillment Backlog | No query params (`routes.go:499`) |
+| `UX-SCR-010` | `reports.tab.aging` | أعمار الديون التجارية | Commercial Aging | Params: `page`, `page_size <= 200` |
+| `UX-SCR-010` | `reports.action.refresh` | تحديث يدوي | Manual Refresh | Paired with `NFR-005` banner |
+| `UX-SCR-010` | `reports.err.date_range` | تاريخ البداية يجب أن يكون قبل أو مساويًا لتاريخ النهاية. | Start date (`from`) must be on or before end date (`to`). | `from > to` validation |
+
 ## 6. Locale QA matrix
 
 | Case ID | Screen/component | Arabic/RTL check | English/LTR check | Long/mixed text | Formats | Assistive technology | Theme/platform | Expected result | Status |

@@ -98,8 +98,7 @@ func TestPostgresConcurrentAllocationsRespectInvoiceBalance(t *testing.T) {
 		wait.Add(1)
 		go func(paymentID uuid.UUID) {
 			defer wait.Done()
-			_, err := service.AllocatePayment(authContext, paymentID, uuid.New(), invoiceID, uuid.Nil, uuid.Nil,
-				"", "", decimal.Zero, decimal.NewFromInt(7))
+			_, err := service.AllocatePayment(authContext, paymentID, uuid.New(), invoiceID, decimal.NewFromInt(7))
 			if err == nil {
 				successes.Add(1)
 			}

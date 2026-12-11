@@ -31,6 +31,12 @@ type UnitConversion struct {
 	ConversionFactor string
 }
 
+type UnitOfMeasure struct {
+	ID   uuid.UUID
+	Code string
+	Name string
+}
+
 type SellableItem struct {
 	ID         uuid.UUID
 	TenantID   uuid.UUID
@@ -63,6 +69,7 @@ type CatalogService interface {
 	DeactivateProduct(ctx context.Context, id uuid.UUID) error
 	GetSellableItems(ctx context.Context) ([]SellableItem, error)
 	GetProduct(ctx context.Context, id uuid.UUID) (SellableItem, error)
+	ListUOMs(ctx context.Context) ([]UnitOfMeasure, error)
 	ValidateItemUnit(ctx context.Context, itemID uuid.UUID, uomID uuid.UUID) error
 }
 

@@ -145,6 +145,7 @@ func rolePermissions(roles []string) map[string]bool {
 			result["pricing.read"] = true
 		case "Cashier":
 			result["sales.read"] = true
+			result["sales.payment.record"] = true
 		case "Sales Auditor":
 			result["sales.read"] = true
 			result["pricing.read"] = true

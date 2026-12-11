@@ -326,6 +326,7 @@ var tableOwners = map[string]string{
 	"sales_report_projections":   "sales_reporting",
 	"processed_reporting_events": "sales_reporting",
 	"sales_reporting_outbox":     "sales_reporting",
+	"http_idempotency_keys":      "httpapi",
 }
 
 func TestTableOwnershipContainment(t *testing.T) {
@@ -636,6 +637,9 @@ func moduleOwnerForPath(root, path string) string {
 		return ""
 	}
 	relative = filepath.ToSlash(relative)
+	if strings.HasPrefix(relative, "internal/transport/httpapi/") {
+		return "httpapi"
+	}
 	const prefix = "internal/modules/"
 	if !strings.HasPrefix(relative, prefix) {
 		return ""

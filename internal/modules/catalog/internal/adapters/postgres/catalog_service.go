@@ -73,6 +73,34 @@ func (s *catalogService) CreateProduct(ctx context.Context, in contracts.CreateP
 	return item, nil
 }
 
+func (s *catalogService) ListUOMs(ctx context.Context) ([]contracts.UnitOfMeasure, error) {
+	tenantID, companyID, err := catalogScope(ctx)
+	if err != nil {
+		return nil, err
+	}
+	uoms := make([]contracts.UnitOfMeasure, 0)
+	err = s.uow.WithinTx(ctx, func(tx db.Tx) error {
+		rows, err := tx.Query(ctx, `
+			SELECT id,code,name
+			FROM units_of_measure
+			WHERE tenant_id=$1 AND company_id=$2
+			ORDER BY code,id`, tenantID, companyID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var uom contracts.UnitOfMeasure
+			if err := rows.Scan(&uom.ID, &uom.Code, &uom.Name); err != nil {
+				return err
+			}
+			uoms = append(uoms, uom)
+		}
+		return rows.Err()
+	})
+	return uoms, err
+}
+
 func (s *catalogService) DeactivateProduct(ctx context.Context, id uuid.UUID) error {
 	tenantID, companyID, err := catalogScope(ctx)
 	if err != nil {

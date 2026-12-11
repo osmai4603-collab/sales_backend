@@ -121,6 +121,9 @@ func TestAPIWriteRoutesRejectUnauthorizedRoles(t *testing.T) {
 			continue
 		}
 		for _, role := range roles {
+			if role == "Cashier" && apiRoute.permission == "sales.payment.record" {
+				continue
+			}
 			t.Run(apiRoute.pattern+"/"+role, func(t *testing.T) {
 				now := time.Now()
 				token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{

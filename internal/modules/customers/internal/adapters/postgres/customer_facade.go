@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"strconv"
 	"time"
 
 	"github.com/google/uuid"
@@ -75,6 +76,72 @@ func (f *customerFacade) CreateCustomer(ctx context.Context, in contracts.Create
 		return contracts.CustomerProfile{}, err
 	}
 	return profile, nil
+}
+
+func (f *customerFacade) ListCustomers(ctx context.Context, status, query string, page, pageSize int) ([]contracts.CustomerProfile, int, error) {
+	tenantID, companyID, err := customerScope(ctx)
+	if err != nil {
+		return nil, 0, err
+	}
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 || pageSize > 200 {
+		pageSize = 20
+	}
+	offset := (page - 1) * pageSize
+	items := make([]contracts.CustomerProfile, 0)
+	var total int
+	err = f.uow.WithinTx(ctx, func(tx db.Tx) error {
+		where := "tenant_id=$1 AND company_id=$2"
+		args := []any{tenantID, companyID}
+		arg := 3
+		if status != "" {
+			where += " AND status=$" + strconv.Itoa(arg)
+			args = append(args, status)
+			arg++
+		}
+		if query != "" {
+			where += " AND (name ILIKE $" + strconv.Itoa(arg) + " OR customer_code ILIKE $" + strconv.Itoa(arg) + " OR customer_ref ILIKE $" + strconv.Itoa(arg) + ")"
+			args = append(args, "%"+query+"%")
+			arg++
+		}
+		countArgs := append([]any(nil), args...)
+		countRows, err := tx.Query(ctx, "SELECT count(*) FROM customers WHERE "+where, countArgs...)
+		if err != nil {
+			return err
+		}
+		if countRows.Next() {
+			if err := countRows.Scan(&total); err != nil {
+				countRows.Close()
+				return err
+			}
+		}
+		if err := countRows.Err(); err != nil {
+			countRows.Close()
+			return err
+		}
+		countRows.Close()
+		queryArgs := append(countArgs, pageSize, offset)
+		rows, err := tx.Query(ctx, `SELECT id,tenant_id,company_id,customer_code,customer_ref,name,default_currency,
+			payment_terms_days,status,created_at,updated_at
+			FROM customers WHERE `+where+` ORDER BY name,id LIMIT $`+strconv.Itoa(arg)+` OFFSET $`+strconv.Itoa(arg+1), queryArgs...)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var profile contracts.CustomerProfile
+			if err := rows.Scan(&profile.ID, &profile.TenantID, &profile.CompanyID, &profile.CustomerCode,
+				&profile.CustomerRef, &profile.Name, &profile.DefaultCurrency, &profile.PaymentTermsDays,
+				&profile.Status, &profile.CreatedAt, &profile.UpdatedAt); err != nil {
+				return err
+			}
+			items = append(items, profile)
+		}
+		return rows.Err()
+	})
+	return items, total, err
 }
 
 func (f *customerFacade) GetCustomerProfile(ctx context.Context, id uuid.UUID) (contracts.CustomerProfile, error) {

@@ -105,6 +105,7 @@ func main() {
 
 	httpapi.RegisterRoutes(httpServer.HandleFunc, httpapi.RouteDependencies{
 		Authorizer:       authorizer,
+		UnitOfWork:       pool,
 		MetricsReader:    integration.NewMetricsReader(pool),
 		CustomerFacade:   customerFacade,
 		CatalogService:   catalogService,

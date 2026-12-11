@@ -30,6 +30,8 @@ var (
 type FulfillmentService interface {
 	RecordDelivery(ctx context.Context, cmd RecordDeliveryCommand) (*Delivery, error)
 	GetDeliveredSummary(ctx context.Context, orderID uuid.UUID) (map[uuid.UUID]decimal.Decimal, error)
+	ListDeliveries(ctx context.Context, orderID uuid.UUID, page, pageSize int) ([]*Delivery, int, error)
+	GetDelivery(ctx context.Context, id uuid.UUID) (*Delivery, error)
 }
 
 type DeliverySnapshot = fulfillmentcontracts.DeliverySnapshot
@@ -111,6 +113,43 @@ func (s *fulfillmentService) RecordDelivery(_ context.Context, cmd RecordDeliver
 		}
 	}
 	return cloneDelivery(created), nil
+}
+func (s *fulfillmentService) ListDeliveries(ctx context.Context, orderID uuid.UUID, page, pageSize int) ([]*Delivery, int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	items := make([]*Delivery, 0)
+	for _, d := range s.store {
+		if orderID != uuid.Nil && d.OrderID != orderID {
+			continue
+		}
+		copy := cloneDelivery(d)
+		items = append(items, copy)
+	}
+	total := len(items)
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 || pageSize > 200 {
+		pageSize = 20
+	}
+	start := (page - 1) * pageSize
+	if start >= total {
+		return items[:0], total, nil
+	}
+	end := start + pageSize
+	if end > total {
+		end = total
+	}
+	return items[start:end], total, nil
+}
+func (s *fulfillmentService) GetDelivery(_ context.Context, id uuid.UUID) (*Delivery, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	d, ok := s.store[id]
+	if !ok {
+		return nil, ErrOverDeliveryNotAllowed
+	}
+	return cloneDelivery(d), nil
 }
 func (s *fulfillmentService) GetDeliveredSummary(_ context.Context, orderID uuid.UUID) (map[uuid.UUID]decimal.Decimal, error) {
 	s.mu.Lock()

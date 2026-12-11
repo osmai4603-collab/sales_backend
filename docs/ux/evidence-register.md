@@ -4,7 +4,7 @@
 
 - Product/project: `sales_backend` — Order-to-Cash Modular Monolith
 - Artifact ID: `UX-DOC-EVIDENCE`
-- Version / status: `0.3.0` / `Draft` (`REL-001` Ready)
+- Version / status: `0.4.0` / `Draft` (`REL-001` Ready; Decisions Closed & Contrast Verified)
 - Last reviewed: `2026-12-11`
 - Sources and versions:
   - [`README.md`](../../README.md) (repo revision `fc1bf91`, `2026-12-09`)
@@ -29,6 +29,7 @@
 | `UX-EVD-012` | [`docs/architecture/O2C_WORKFLOW_AND_EVENT_CHOREOGRAPHY.md`](../architecture/O2C_WORKFLOW_AND_EVENT_CHOREOGRAPHY.md) & [`docs/README.md`](../README.md) | `2026-12-09` (repo `fc1bf91`) | Authoritative architecture docs | `Verified` | Architecture & event choreography | Confirms full O2C flow (`Quotation` -> `Order` -> `Delivery` -> `Invoice` -> `Payment/Refund` -> `Return/CreditNote` -> `accountant_integration` via outbox). Notes `sales.adjustment.posted` is not yet registered in ACL. | `High` | Backend architecture view; confirms async accounting delivery and reconciliation boundary. | `UX-DEC-001`, `UX-RISK-001`..`UX-RISK-008` |
 | `UX-EVD-013` | User/stakeholder responses in session (`UX-Q-001`, `UX-Q-002`, `UX-Q-003`, `UX-Q-005`) | `2026-12-11` | Stakeholder statement | `Approved` (surface, locales, scope) / `Recommendation` (WCAG delegated) | Direct stakeholder input | Confirms primary surface (`desktop, web`), required locales (`ar`, `en`), initial & fallback locale (`ar`), region (`Yemen`, `Asia/Aden`), calendar (Gregorian), delegated accessibility best-fit (`WCAG 2.2 AA`), and full O2C lifecycle scope with gap/ambiguity audit. | `High` | Exact OS/browser version policy and `DEC-001`/`DEC-002`/`DEC-005`/`DEC-006`/`DEC-007` remain unresolved. | `UX-DEC-006`, `UX-DEC-007`, `UX-DEC-011`, `UX-DEC-012`, `UX-DEC-013` |
 | `UX-EVD-014` | User/stakeholder closures in session (`DEC-001`, `DEC-002`, `UX-DEC-013`, `WCAG 2.2 AA`, `REL-001` approval) | `2026-12-11` | Stakeholder statement | `Approved` | Direct stakeholder decision | Approves External OIDC/IdP JWT flow (`DEC-001`), memory-only draft policy on `401` (`DEC-002`), evergreen desktop browsers on Windows 10/11, macOS 13+, modern Linux (`UX-DEC-013`), `WCAG 2.2 AA` (`UX-DEC-006`), and `REL-001` workflows (`UX-SCR-001`, `003` Read, `004`, `010`) for handoff. | `High` | `REL-002`/`REL-003` (`VAL-001`, `004`..`009`) and `GAP-001..015` remain open. | `UX-DEC-004`, `UX-DEC-005`, `UX-DEC-006`, `UX-DEC-010`, `UX-DEC-013` |
+| `UX-EVD-015` | User/stakeholder closures in session (`DEC-005`, `DEC-006`, `DEC-007` for `REL-002`/`REL-003`) & WCAG contrast computation (`UX-VAL-011`) | `2026-12-11` | Stakeholder statement + automated math check | `Approved` (`DEC-005..007`) / `Verified` (`UX-VAL-011`) | Direct stakeholder decision + WCAG 2.2 luminance calculation | Approves UI performance/volume targets (`DEC-005`), confirms Offline mode is unsupported (`DEC-006`), approves `VAL-001`, `VAL-004..009` workflows (`DEC-007`), and verifies all 20 Light/Dark token pairs mathematically after adding `color.border.control`. | `High` | `REL-002`/`003` execution remains gated on Backend `GAP-001..015` closure; browser rendering QA (`UX-VAL-009`..`010`) remains post-build. | `UX-DEC-008`, `UX-DEC-009`, `UX-DEC-010`, `UX-VAL-011` |
 
 ## 2. Conflicts
 

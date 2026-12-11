@@ -54,6 +54,7 @@ func TestAuthorizationMiddlewareEnforcesRolePermissions(t *testing.T) {
 	}{
 		{name: "auditor cannot create", role: "Sales Auditor", permission: "sales.create", wantStatus: http.StatusForbidden},
 		{name: "cashier cannot approve", role: "Cashier", permission: "sales.approve", wantStatus: http.StatusForbidden},
+		{name: "cashier can record payment", role: "Cashier", permission: "sales.payment.record", wantStatus: http.StatusNoContent},
 		{name: "integration operator cannot create", role: "Integration Operator", permission: "sales.create", wantStatus: http.StatusForbidden},
 		{name: "manager can approve", role: "Sales Manager", permission: "sales.approve", wantStatus: http.StatusNoContent},
 	}

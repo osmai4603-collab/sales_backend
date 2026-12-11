@@ -32,8 +32,8 @@
 | --- | --- | --- | --- | --- | --- |
 | `CAP-011` (`ACT-006`, `ACT-007`) | `N/A` (Out of scope) | Admin & DLQ/Reconcile ops are CLI-only (`cmd/admin`, `GAP-013`). | `Low` | Excluded from MVP UI | `Approved` |
 | `CAP-012` (`ACT-005` `audit.read`) | `Unsupported` | No HTTP endpoint exists for `audit_logs` (`GAP-012`). | `Medium` | Pending Product/Backend `REL-004` | `Open` |
-| `UIR-022` (`AllocatePayment`) | `Unsupported` (`Blocked`) | Broken DTO on `POST /payments/{id}/allocate` (`GAP-009`). | `High` | Marked `Blocked` in `UX-SCR-009` | `Open` |
-| `UIR-032` (`RejectReturn`) | `Unsupported` (`Blocked`) | RBAC contradiction (`GAP-008`: `sales.modify` vs `sales.approve`). | `High` | Marked `Blocked` in `UX-SCR-011` | `Open` |
+| `UIR-022` (`AllocatePayment`) | `Supported` | Clean DTO (`invoice_id`, `amount`, `allocation_id`) and invoice/public-reader validation (`GAP-009`). | `High` | Updated in `UX-SCR-009` | `Closed` |
+| `UIR-032` (`RejectReturn`) | `Supported` | RBAC aligned to `sales.approve` in routes and OpenAPI (`GAP-008`). | `High` | Updated in `UX-SCR-011` | `Closed` |
 
 ## 3. Orphan review
 

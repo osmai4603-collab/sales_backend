@@ -540,6 +540,56 @@ func (s *postgresOrderService) CancelOrder(ctx context.Context, id uuid.UUID) (*
 	return result, nil
 }
 
+func (s *postgresOrderService) ListOrders(ctx context.Context, status string, page, pageSize int) ([]*SalesOrder, int, error) {
+	auth, ok := security.FromContext(ctx)
+	if !ok {
+		return nil, 0, security.ErrUnauthorized
+	}
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 || pageSize > 200 {
+		pageSize = 20
+	}
+	items := make([]*SalesOrder, 0)
+	var total int
+	offset := (page - 1) * pageSize
+	err := s.uow.WithinTx(ctx, func(tx db.Tx) error {
+		args := []any{auth.TenantID, auth.CompanyID}
+		where := "tenant_id=$1 AND company_id=$2"
+		if status != "" {
+			where += " AND order_status=$3"
+			args = append(args, status)
+		}
+		countRows, err := tx.Query(ctx, "SELECT count(*) FROM sales_orders WHERE "+where, args...)
+		if err != nil {
+			return err
+		}
+		if countRows.Next() {
+			if err := countRows.Scan(&total); err != nil {
+				countRows.Close()
+				return err
+			}
+		}
+		countRows.Close()
+		listArgs := append(append([]any(nil), args...), pageSize, offset)
+		rows, err := tx.Query(ctx, `SELECT id,tenant_id,company_id,customer_id,coalesce(order_number,''),coalesce(currency,''),order_status,fulfillment_status,invoicing_status,payment_status,subtotal,discount_total,tax_total,total FROM sales_orders WHERE `+where+` ORDER BY created_at DESC,id LIMIT $`+fmt.Sprint(len(args)+1)+` OFFSET $`+fmt.Sprint(len(args)+2), listArgs...)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			o := &SalesOrder{}
+			if err := rows.Scan(&o.ID, &o.TenantID, &o.CompanyID, &o.CustomerID, &o.OrderNumber, &o.Currency, &o.OrderStatus, &o.FulfillmentStatus, &o.InvoicingStatus, &o.PaymentStatus, &o.Subtotal, &o.DiscountTotal, &o.TaxTotal, &o.Total); err != nil {
+				return err
+			}
+			items = append(items, o)
+		}
+		return rows.Err()
+	})
+	return items, total, err
+}
+
 func (s *postgresOrderService) GetOrderSnapshot(ctx context.Context, id uuid.UUID) (*SalesOrder, error) {
 	auth, ok := security.FromContext(ctx)
 	if !ok {

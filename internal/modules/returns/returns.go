@@ -33,6 +33,7 @@ type ReturnsService interface {
 	CompleteReturn(ctx context.Context, id uuid.UUID) (*SalesReturn, error)
 	RejectReturn(ctx context.Context, id uuid.UUID) (*SalesReturn, error)
 	GetReturnSummary(ctx context.Context, id uuid.UUID) (*SalesReturn, error)
+	ListReturns(ctx context.Context, status string, page, pageSize int) ([]*SalesReturn, int, error)
 }
 
 type returnsService struct {
@@ -127,6 +128,34 @@ func (s *returnsService) RejectReturn(_ context.Context, id uuid.UUID) (*SalesRe
 		return nil, err
 	}
 	return cloneReturn(r), nil
+}
+func (s *returnsService) ListReturns(_ context.Context, status string, page, pageSize int) ([]*SalesReturn, int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	items := make([]*SalesReturn, 0)
+	for _, r := range s.store {
+		if status != "" && r.Status != status {
+			continue
+		}
+		copy := *r
+		items = append(items, &copy)
+	}
+	total := len(items)
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 || pageSize > 200 {
+		pageSize = 20
+	}
+	start := (page - 1) * pageSize
+	if start >= total {
+		return items[:0], total, nil
+	}
+	end := start + pageSize
+	if end > total {
+		end = total
+	}
+	return items[start:end], total, nil
 }
 func (s *returnsService) GetReturnSummary(_ context.Context, id uuid.UUID) (*SalesReturn, error) {
 	s.mu.Lock()

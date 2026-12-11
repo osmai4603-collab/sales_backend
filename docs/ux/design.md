@@ -35,22 +35,23 @@
 
 ### 2.1 Color tokens (Light & Dark — Independent First-Class Modes)
 
-> **Contrast status:** Values below are `Recommendation` proposals. Target contrast is `>= 4.5:1` for normal text and `>= 3:1` for UI components/borders (`WCAG 2.2 AA`). Automated/manual contrast measurement is **Pending** implementation.
+> **Contrast status:** Values below are `Recommendation` proposals. Mathematical WCAG 2.2 relative-luminance contrast (`UX-VAL-011`) was **verified** on `2026-12-11` (`UX-EVD-015`). During verification, `color.border.default` (`1.45:1` / `1.42:1`) was restricted to decorative dividers, and `color.border.control` (`#858E98` Light `3.32:1`, `#6E7681` Dark `3.77:1`) was added for interactive controls (`WCAG 1.4.11 >= 3:1`). Browser visual QA (`UX-VAL-010`) remains post-build.
 
-| Token ID/name | Semantic purpose | Light value | Dark value | Contrast target/check | Usage / prohibited use | Status/source |
+| Token ID/name | Semantic purpose | Light value | Dark value | Contrast target/check (Verified) | Usage / prohibited use | Status/source |
 | --- | --- | --- | --- | --- | --- | --- |
 | `color.bg.canvas` | App background | `#F6F8FA` | `#0D1117` | Base layer | Page background only | `Recommendation` |
 | `color.bg.surface` | Primary card/table/form surface | `#FFFFFF` | `#161B22` | Base for text tokens | Cards, drawers, tables | `Recommendation` |
-| `color.bg.subtle` | Table headers, zebra rows, disabled bg | `#EEF2F6` | `#1F2630` | Subtle separation | Never for primary buttons | `Recommendation` |
-| `color.border.default` | Dividers, table gridlines, input borders | `#D0D7DE` | `#30363D` | `>= 3:1` (inputs) | Structural separation | `Recommendation` |
-| `color.text.primary` | Headings, body, financial figures | `#1F2328` | `#F0F6FC` | `>= 4.5:1` (`Pending` check) | Primary readable content | `Recommendation` |
-| `color.text.secondary` | Labels, metadata, timestamps | `#57606A` | `#9198A1` | `>= 4.5:1` (`Pending` check) | Supporting text | `Recommendation` |
-| `color.action.primary` | Primary CTA (`Confirm`, `Submit`, `Save`) | `#0969DA` | `#4493F8` | `>= 4.5:1` with inverse text | One primary action per region | `Recommendation` |
-| `color.focus.ring` | Keyboard focus indicator | `#0550AE` | `#79C0FF` | `>= 3:1` (`WCAG 2.2` 2.4.11/2.4.13) | Focus-visible outlines only | `Recommendation` |
-| `color.status.success.bg` / `.fg` | `Confirmed`, `POSTED`, `Completed`, `Ready` | `#DAFBE1` / `#116329` | `#122B1A` / `#56D364` | `>= 4.5:1` (`Pending` check) | Always pair with icon/text | `Recommendation` |
-| `color.status.warning.bg` / `.fg` | `Pending`, `Conditional`, `RequiresDiscountApproval`, `DRAFT` | `#FFF8C5` / `#7D4E00` | `#2B210B` / `#E3B341` | `>= 4.5:1` (`Pending` check) | Always pair with icon/text | `Recommendation` |
-| `color.status.danger.bg` / `.fg` | `Blocked`, `Cancelled`, `403 SoD`, `409 credit_blocked`, destructive | `#FFEBE9` / `#A40E26` | `#331418` / `#FF7B72` | `>= 4.5:1` (`Pending` check) | Always pair with icon/text | `Recommendation` |
-| `color.status.info.bg` / `.fg` | Async projection notice (`NFR-005`), `Requested` | `#DDF4FF` / `#0550AE` | `#12263A` / `#79C0FF` | `>= 4.5:1` (`Pending` check) | Informational banners | `Recommendation` |
+| `color.bg.subtle` | Table headers, zebra rows, disabled bg | `#EEF2F6` | `#1F2630` | `14.04:1` (L) / `14.00:1` (D) with `text.primary` | Never for primary buttons | `Recommendation` |
+| `color.border.default` | Decorative dividers, table gridlines | `#D0D7DE` | `#30363D` | `1.45:1` (L) / `1.42:1` (D) — decorative only | **Prohibited** as sole border on interactive inputs | `Recommendation` |
+| `color.border.control` | Interactive input, select, checkbox, & button borders | `#858E98` | `#6E7681` | **`3.32:1` (L) / `3.77:1` (D)** (`>= 3:1` **PASS**) | Mandatory on all interactive form controls (`WCAG 1.4.11`) | `Recommendation` (`UX-VAL-011`) |
+| `color.text.primary` | Headings, body, financial figures | `#1F2328` | `#F0F6FC` | **`15.80:1` (L) / `15.89:1` (D)** (`>= 4.5:1` **PASS**) | Primary readable content | `Recommendation` |
+| `color.text.secondary` | Labels, metadata, timestamps | `#57606A` | `#9198A1` | **`6.39:1` (L) / `5.94:1` (D)** (`>= 4.5:1` **PASS**) | Supporting text | `Recommendation` |
+| `color.action.primary` | Primary CTA (`Confirm`, `Submit`, `Save`) | `#0969DA` (with `#FFFFFF`) | `#4493F8` (with `#0D1117`) | **`5.19:1` (L) / `6.11:1` (D)** (`>= 4.5:1` **PASS**) | One primary action per region | `Recommendation` |
+| `color.focus.ring` | Keyboard focus indicator | `#0550AE` | `#79C0FF` | **`7.59:1` (L) / `8.89:1` (D)** (`>= 3:1` **PASS**) | Focus-visible outlines only | `Recommendation` |
+| `color.status.success.bg` / `.fg` | `Confirmed`, `POSTED`, `Completed`, `Ready` | `#DAFBE1` / `#116329` | `#122B1A` / `#56D364` | **`6.64:1` (L) / `7.86:1` (D)** (`>= 4.5:1` **PASS**) | Always pair with icon/text | `Recommendation` |
+| `color.status.warning.bg` / `.fg` | `Pending`, `Conditional`, `RequiresDiscountApproval`, `DRAFT` | `#FFF8C5` / `#7D4E00` | `#2B210B` / `#E3B341` | **`6.58:1` (L) / `8.14:1` (D)** (`>= 4.5:1` **PASS**) | Always pair with icon/text | `Recommendation` |
+| `color.status.danger.bg` / `.fg` | `Blocked`, `Cancelled`, `403 SoD`, `409 credit_blocked`, destructive | `#FFEBE9` / `#A40E26` | `#331418` / `#FF7B72` | **`6.86:1` (L) / `6.64:1` (D)** (`>= 4.5:1` **PASS**) | Always pair with icon/text | `Recommendation` |
+| `color.status.info.bg` / `.fg` | Async projection notice (`NFR-005`), `Requested` | `#DDF4FF` / `#0550AE` | `#12263A` / `#79C0FF` | **`6.68:1` (L) / `7.92:1` (D)** (`>= 4.5:1` **PASS**) | Informational banners | `Recommendation` |
 
 ### 2.2 Typography
 
@@ -134,5 +135,5 @@
 
 | ID | Rule/token/component | Check required | Method | Status/evidence | Owner |
 | --- | --- | --- | --- | --- | --- |
-| `UX-VAL-011` | All Light/Dark token pairs | Contrast ratio `>= 4.5:1` / `>= 3:1` | Automated contrast checker + manual visual review | `Pending` | UX / QA |
+| `UX-VAL-011` | All Light/Dark token pairs | Contrast ratio `>= 4.5:1` / `>= 3:1` | Mathematical WCAG 2.2 luminance check (`UX-EVD-015`) | `Passed` (spec math verified; `color.border.control` added) | UX / QA |
 | `UX-VAL-012` | Arabic/Latin font rendering & `tabular-nums` | Glyph & alignment check in `ar` and `en` | Browser visual QA | `Pending` | UX / Frontend |

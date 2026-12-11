@@ -72,6 +72,7 @@ type CustomerFacade interface {
 	UpdateCustomer(ctx context.Context, id uuid.UUID, in UpdateCustomer) (CustomerProfile, error)
 	ChangeCustomerStatus(ctx context.Context, id uuid.UUID, status Status) (CustomerProfile, error)
 	GetCustomerProfile(ctx context.Context, id uuid.UUID) (CustomerProfile, error)
+	ListCustomers(ctx context.Context, status, query string, page, pageSize int) ([]CustomerProfile, int, error)
 	EnsureCustomerActive(ctx context.Context, id uuid.UUID) error
 }
 

@@ -20,6 +20,7 @@ import (
 	"github.com/osmai4603-collab/sales_backend/internal/modules/returns"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/sales_reporting"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/security"
+	"github.com/osmai4603-collab/sales_backend/internal/platform/db"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/observability"
 	httpmiddleware "github.com/osmai4603-collab/sales_backend/internal/transport/httpapi/middleware"
 	"github.com/shopspring/decimal"
@@ -27,6 +28,7 @@ import (
 
 type RouteDependencies struct {
 	Authorizer       security.Authorizer
+	UnitOfWork       db.UnitOfWork
 	MetricsReader    integration.MetricsReader
 	CustomerFacade   customers.CustomerFacade
 	CatalogService   catalog.CatalogService
@@ -46,6 +48,13 @@ func RegisterRoutes(
 ) {
 	registerAPIHandler := func(pattern, permission string, handler http.HandlerFunc) {
 		RegisterAPIHandler(register, dependencies.Authorizer, pattern, permission, handler)
+	}
+	var idempotencyStore httpmiddleware.IdempotencyStore
+	if dependencies.UnitOfWork != nil {
+		idempotencyStore = httpmiddleware.NewPostgresIdempotencyStore(dependencies.UnitOfWork)
+	}
+	registerIdempotentAPIHandler := func(pattern, permission string, handler http.HandlerFunc) {
+		RegisterAPIHandler(register, dependencies.Authorizer, pattern, permission, httpmiddleware.Idempotency(idempotencyStore, pattern, handler).ServeHTTP)
 	}
 
 	customerFacade := dependencies.CustomerFacade
@@ -79,7 +88,7 @@ func RegisterRoutes(
 		observability.WritePrometheus(w, metrics)
 	})
 
-	registerAPIHandler("POST /api/v1/customers", "sales.create", func(w http.ResponseWriter, r *http.Request) {
+	registerIdempotentAPIHandler("POST /api/v1/customers", "sales.create", func(w http.ResponseWriter, r *http.Request) {
 		var input customers.CreateCustomer
 		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 			WriteError(w, r, err, http.StatusBadRequest)
@@ -91,6 +100,19 @@ func RegisterRoutes(
 			return
 		}
 		writeJSON(w, http.StatusCreated, profile)
+	})
+	registerAPIHandler("GET /api/v1/customers", "sales.read", func(w http.ResponseWriter, r *http.Request) {
+		pagination, err := ParsePagination(r)
+		if err != nil {
+			WriteClientError(w, r, http.StatusBadRequest, "bad_request", "invalid pagination")
+			return
+		}
+		items, total, err := customerFacade.ListCustomers(r.Context(), r.URL.Query().Get("status"), pagination.Q, pagination.Page, pagination.PageSize)
+		if err != nil {
+			WriteError(w, r, err, http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"page": pagination.Page, "page_size": pagination.PageSize, "total": total, "items": items})
 	})
 	registerAPIHandler("GET /api/v1/customers/{id}", "sales.read", func(w http.ResponseWriter, r *http.Request) {
 		id, err := uuid.Parse(r.PathValue("id"))
@@ -152,6 +174,14 @@ func RegisterRoutes(
 		}
 		writeJSON(w, http.StatusOK, item)
 	})
+	registerAPIHandler("GET /api/v1/uoms", "sales.read", func(w http.ResponseWriter, r *http.Request) {
+		uoms, err := catalogService.ListUOMs(r.Context())
+		if err != nil {
+			WriteError(w, r, err, http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, http.StatusOK, uoms)
+	})
 	registerAPIHandler("GET /api/v1/products", "sales.read", func(w http.ResponseWriter, r *http.Request) {
 		items, err := catalogService.GetSellableItems(r.Context())
 		if err != nil {
@@ -175,7 +205,41 @@ func RegisterRoutes(
 		writeJSON(w, http.StatusOK, breakdown)
 	})
 
-	registerAPIHandler("POST /api/v1/quotations", "sales.create", func(w http.ResponseWriter, r *http.Request) {
+	registerAPIHandler("GET /api/v1/quotations", "sales.read", func(w http.ResponseWriter, r *http.Request) {
+		pagination, err := ParsePagination(r)
+		if err != nil {
+			WriteClientError(w, r, http.StatusBadRequest, "bad_request", "invalid pagination")
+			return
+		}
+		var customerID uuid.UUID
+		if raw := r.URL.Query().Get("customer_id"); raw != "" {
+			customerID, err = uuid.Parse(raw)
+			if err != nil {
+				WriteClientError(w, r, http.StatusBadRequest, "bad_request", "invalid customer id")
+				return
+			}
+		}
+		items, total, err := quotationService.ListQuotations(r.Context(), customerID, pagination.Status, pagination.Q, pagination.Page, pagination.PageSize)
+		if err != nil {
+			WriteError(w, r, err, http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"page": pagination.Page, "page_size": pagination.PageSize, "total": total, "items": items})
+	})
+	registerAPIHandler("GET /api/v1/quotations/{id}", "sales.read", func(w http.ResponseWriter, r *http.Request) {
+		id, err := uuid.Parse(r.PathValue("id"))
+		if err != nil {
+			WriteClientError(w, r, http.StatusBadRequest, "bad_request", "invalid quotation id")
+			return
+		}
+		quotation, err := quotationService.GetQuotationSnapshot(r.Context(), id)
+		if err != nil {
+			WriteError(w, r, err, http.StatusNotFound)
+			return
+		}
+		writeJSON(w, http.StatusOK, quotation)
+	})
+	registerIdempotentAPIHandler("POST /api/v1/quotations", "sales.create", func(w http.ResponseWriter, r *http.Request) {
 		var input quotations.Quotation
 		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 			WriteError(w, r, err, http.StatusBadRequest)
@@ -202,7 +266,33 @@ func RegisterRoutes(
 		writeJSON(w, http.StatusOK, confirmed)
 	})
 
-	registerAPIHandler("POST /api/v1/orders", "sales.create", func(w http.ResponseWriter, r *http.Request) {
+	registerAPIHandler("GET /api/v1/orders", "sales.read", func(w http.ResponseWriter, r *http.Request) {
+		pagination, err := ParsePagination(r)
+		if err != nil {
+			WriteClientError(w, r, http.StatusBadRequest, "bad_request", "invalid pagination")
+			return
+		}
+		items, total, err := orderService.ListOrders(r.Context(), pagination.Status, pagination.Page, pagination.PageSize)
+		if err != nil {
+			WriteError(w, r, err, http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"page": pagination.Page, "page_size": pagination.PageSize, "total": total, "items": items})
+	})
+	registerAPIHandler("GET /api/v1/orders/{id}", "sales.read", func(w http.ResponseWriter, r *http.Request) {
+		id, err := uuid.Parse(r.PathValue("id"))
+		if err != nil {
+			WriteClientError(w, r, http.StatusBadRequest, "bad_request", "invalid order id")
+			return
+		}
+		order, err := orderService.GetOrderSnapshot(r.Context(), id)
+		if err != nil {
+			WriteError(w, r, err, http.StatusNotFound)
+			return
+		}
+		writeJSON(w, http.StatusOK, order)
+	})
+	registerIdempotentAPIHandler("POST /api/v1/orders", "sales.create", func(w http.ResponseWriter, r *http.Request) {
 		var input orders.SalesOrder
 		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 			WriteError(w, r, err, http.StatusBadRequest)
@@ -263,7 +353,41 @@ func RegisterRoutes(
 		}
 		writeJSON(w, http.StatusOK, cancelled)
 	})
-	registerAPIHandler("POST /api/v1/orders/{id}/deliveries", "sales.modify", func(w http.ResponseWriter, r *http.Request) {
+	registerAPIHandler("GET /api/v1/deliveries", "sales.read", func(w http.ResponseWriter, r *http.Request) {
+		pagination, err := ParsePagination(r)
+		if err != nil {
+			WriteClientError(w, r, http.StatusBadRequest, "bad_request", "invalid pagination")
+			return
+		}
+		var orderID uuid.UUID
+		if raw := r.URL.Query().Get("order_id"); raw != "" {
+			orderID, err = uuid.Parse(raw)
+			if err != nil {
+				WriteClientError(w, r, http.StatusBadRequest, "bad_request", "invalid order id")
+				return
+			}
+		}
+		items, total, err := fulfillmentService.ListDeliveries(r.Context(), orderID, pagination.Page, pagination.PageSize)
+		if err != nil {
+			WriteError(w, r, err, http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"page": pagination.Page, "page_size": pagination.PageSize, "total": total, "items": items})
+	})
+	registerAPIHandler("GET /api/v1/deliveries/{id}", "sales.read", func(w http.ResponseWriter, r *http.Request) {
+		id, err := uuid.Parse(r.PathValue("id"))
+		if err != nil {
+			WriteClientError(w, r, http.StatusBadRequest, "bad_request", "invalid delivery id")
+			return
+		}
+		delivery, err := fulfillmentService.GetDelivery(r.Context(), id)
+		if err != nil {
+			WriteError(w, r, err, http.StatusNotFound)
+			return
+		}
+		writeJSON(w, http.StatusOK, delivery)
+	})
+	registerIdempotentAPIHandler("POST /api/v1/orders/{id}/deliveries", "sales.modify", func(w http.ResponseWriter, r *http.Request) {
 		orderID, err := uuid.Parse(r.PathValue("id"))
 		if err != nil {
 			WriteClientError(w, r, http.StatusBadRequest, "bad_request", "invalid order id")
@@ -285,7 +409,33 @@ func RegisterRoutes(
 		}
 		writeJSON(w, http.StatusCreated, created)
 	})
-	registerAPIHandler("POST /api/v1/invoices", "sales.create", func(w http.ResponseWriter, r *http.Request) {
+	registerAPIHandler("GET /api/v1/invoices", "sales.read", func(w http.ResponseWriter, r *http.Request) {
+		pagination, err := ParsePagination(r)
+		if err != nil {
+			WriteClientError(w, r, http.StatusBadRequest, "bad_request", "invalid pagination")
+			return
+		}
+		items, total, err := invoicingService.ListInvoices(r.Context(), pagination.Status, pagination.Page, pagination.PageSize)
+		if err != nil {
+			WriteError(w, r, err, http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"page": pagination.Page, "page_size": pagination.PageSize, "total": total, "items": items})
+	})
+	registerAPIHandler("GET /api/v1/invoices/{id}", "sales.read", func(w http.ResponseWriter, r *http.Request) {
+		id, err := uuid.Parse(r.PathValue("id"))
+		if err != nil {
+			WriteClientError(w, r, http.StatusBadRequest, "bad_request", "invalid invoice id")
+			return
+		}
+		invoice, err := invoicingService.GetInvoiceSummary(r.Context(), id)
+		if err != nil {
+			WriteError(w, r, err, http.StatusNotFound)
+			return
+		}
+		writeJSON(w, http.StatusOK, invoice)
+	})
+	registerIdempotentAPIHandler("POST /api/v1/invoices", "sales.create", func(w http.ResponseWriter, r *http.Request) {
 		var input struct {
 			Invoice invoicing.SalesInvoice `json:"invoice"`
 			Policy  string                 `json:"policy"`
@@ -350,7 +500,7 @@ func RegisterRoutes(
 		}
 		writeJSON(w, http.StatusCreated, created)
 	})
-	registerAPIHandler("POST /api/v1/payments", "sales.modify", func(w http.ResponseWriter, r *http.Request) {
+	registerAPIHandler("POST /api/v1/payments", "sales.payment.record", func(w http.ResponseWriter, r *http.Request) {
 		var input payments.Payment
 		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 			WriteError(w, r, err, http.StatusBadRequest)
@@ -363,31 +513,58 @@ func RegisterRoutes(
 		}
 		writeJSON(w, http.StatusCreated, created)
 	})
-	registerAPIHandler("POST /api/v1/payments/{id}/allocate", "sales.modify", func(w http.ResponseWriter, r *http.Request) {
+	registerAPIHandler("GET /api/v1/payments", "sales.read", func(w http.ResponseWriter, r *http.Request) {
+		pagination, err := ParsePagination(r)
+		if err != nil {
+			WriteClientError(w, r, http.StatusBadRequest, "bad_request", "invalid pagination")
+			return
+		}
+		items, total, err := paymentService.ListPayments(r.Context(), pagination.Status, pagination.Page, pagination.PageSize)
+		if err != nil {
+			WriteError(w, r, err, http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"page": pagination.Page, "page_size": pagination.PageSize, "total": total, "items": items})
+	})
+	registerAPIHandler("GET /api/v1/payments/{id}", "sales.read", func(w http.ResponseWriter, r *http.Request) {
+		id, err := uuid.Parse(r.PathValue("id"))
+		if err != nil {
+			WriteClientError(w, r, http.StatusBadRequest, "bad_request", "invalid payment id")
+			return
+		}
+		payment, err := paymentService.GetPayment(r.Context(), id)
+		if err != nil {
+			WriteError(w, r, err, http.StatusNotFound)
+			return
+		}
+		writeJSON(w, http.StatusOK, payment)
+	})
+	registerAPIHandler("POST /api/v1/payments/{id}/allocate", "sales.payment.record", func(w http.ResponseWriter, r *http.Request) {
 		paymentID, err := uuid.Parse(r.PathValue("id"))
 		if err != nil {
 			WriteClientError(w, r, http.StatusBadRequest, "bad_request", "invalid payment id")
 			return
 		}
 		var input struct {
-			Allocation                 payments.PaymentAllocation `json:"allocation"`
-			CustomerID                 uuid.UUID                  `json:"customer_id"`
-			CompanyID                  uuid.UUID                  `json:"company_id"`
-			Currency, CommercialStatus string
-			OpenBalance, Amount        decimal.Decimal
+			InvoiceID    uuid.UUID       `json:"invoice_id"`
+			Amount       decimal.Decimal `json:"amount"`
+			AllocationID uuid.UUID       `json:"allocation_id,omitempty"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 			WriteError(w, r, err, http.StatusBadRequest)
 			return
 		}
-		allocated, err := paymentService.AllocatePayment(r.Context(), paymentID, input.Allocation.ID, input.Allocation.InvoiceID, input.CustomerID, input.CompanyID, input.Currency, input.CommercialStatus, input.OpenBalance, input.Amount)
+		if input.AllocationID == uuid.Nil {
+			input.AllocationID = uuid.New()
+		}
+		allocated, err := paymentService.AllocatePayment(r.Context(), paymentID, input.AllocationID, input.InvoiceID, input.Amount)
 		if err != nil {
 			WriteError(w, r, err, http.StatusConflict)
 			return
 		}
 		writeJSON(w, http.StatusOK, allocated)
 	})
-	registerAPIHandler("POST /api/v1/advances", "sales.modify", func(w http.ResponseWriter, r *http.Request) {
+	registerAPIHandler("POST /api/v1/advances", "sales.payment.record", func(w http.ResponseWriter, r *http.Request) {
 		var input payments.Payment
 		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 			WriteError(w, r, err, http.StatusBadRequest)
@@ -400,7 +577,7 @@ func RegisterRoutes(
 		}
 		writeJSON(w, http.StatusCreated, created)
 	})
-	registerAPIHandler("POST /api/v1/refunds", "sales.modify", func(w http.ResponseWriter, r *http.Request) {
+	registerIdempotentAPIHandler("POST /api/v1/refunds", "sales.modify", func(w http.ResponseWriter, r *http.Request) {
 		var input payments.Refund
 		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 			WriteError(w, r, err, http.StatusBadRequest)
@@ -413,7 +590,33 @@ func RegisterRoutes(
 		}
 		writeJSON(w, http.StatusCreated, created)
 	})
-	registerAPIHandler("POST /api/v1/returns", "sales.create", func(w http.ResponseWriter, r *http.Request) {
+	registerAPIHandler("GET /api/v1/returns", "sales.read", func(w http.ResponseWriter, r *http.Request) {
+		pagination, err := ParsePagination(r)
+		if err != nil {
+			WriteClientError(w, r, http.StatusBadRequest, "bad_request", "invalid pagination")
+			return
+		}
+		items, total, err := returnsService.ListReturns(r.Context(), pagination.Status, pagination.Page, pagination.PageSize)
+		if err != nil {
+			WriteError(w, r, err, http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"page": pagination.Page, "page_size": pagination.PageSize, "total": total, "items": items})
+	})
+	registerAPIHandler("GET /api/v1/returns/{id}", "sales.read", func(w http.ResponseWriter, r *http.Request) {
+		id, err := uuid.Parse(r.PathValue("id"))
+		if err != nil {
+			WriteClientError(w, r, http.StatusBadRequest, "bad_request", "invalid return id")
+			return
+		}
+		ret, err := returnsService.GetReturnSummary(r.Context(), id)
+		if err != nil {
+			WriteError(w, r, err, http.StatusNotFound)
+			return
+		}
+		writeJSON(w, http.StatusOK, ret)
+	})
+	registerIdempotentAPIHandler("POST /api/v1/returns", "sales.create", func(w http.ResponseWriter, r *http.Request) {
 		var input returns.SalesReturn
 		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 			WriteError(w, r, err, http.StatusBadRequest)
@@ -465,7 +668,7 @@ func RegisterRoutes(
 		}
 		writeJSON(w, http.StatusOK, completed)
 	})
-	registerAPIHandler("POST /api/v1/returns/{id}/reject", "sales.modify", func(w http.ResponseWriter, r *http.Request) {
+	registerAPIHandler("POST /api/v1/returns/{id}/reject", "sales.approve", func(w http.ResponseWriter, r *http.Request) {
 		id, err := uuid.Parse(r.PathValue("id"))
 		if err != nil {
 			WriteClientError(w, r, http.StatusBadRequest, "bad_request", "invalid return id")

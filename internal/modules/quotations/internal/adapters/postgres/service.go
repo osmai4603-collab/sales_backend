@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"strconv"
 	"time"
 
 	"github.com/google/uuid"
@@ -172,6 +173,75 @@ func (s *service) ConfirmQuotation(ctx context.Context, id uuid.UUID) (*Quotatio
 
 func (s *service) CancelQuotation(ctx context.Context, id uuid.UUID) (*Quotation, error) {
 	return s.updateStatus(ctx, id, func(q *Quotation, _ time.Time) error { return q.Cancel() })
+}
+
+func (s *service) ListQuotations(ctx context.Context, customerID uuid.UUID, status, query string, page, pageSize int) ([]Quotation, int, error) {
+	tenantID, companyID, err := quotationScope(ctx)
+	if err != nil {
+		return nil, 0, err
+	}
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 || pageSize > 200 {
+		pageSize = 20
+	}
+	items := make([]Quotation, 0)
+	var total int
+	offset := (page - 1) * pageSize
+	err = s.uow.WithinTx(ctx, func(tx db.Tx) error {
+		where := "tenant_id=$1 AND company_id=$2"
+		args := []any{tenantID, companyID}
+		arg := 3
+		if customerID != uuid.Nil {
+			where += " AND customer_id=$" + strconv.Itoa(arg)
+			args = append(args, customerID)
+			arg++
+		}
+		if status != "" {
+			where += " AND status=$" + strconv.Itoa(arg)
+			args = append(args, status)
+			arg++
+		}
+		if query != "" {
+			where += " AND quotation_number ILIKE $" + strconv.Itoa(arg)
+			args = append(args, "%"+query+"%")
+			arg++
+		}
+		countRows, err := tx.Query(ctx, "SELECT count(*) FROM quotations WHERE "+where, args...)
+		if err != nil {
+			return err
+		}
+		if countRows.Next() {
+			if err := countRows.Scan(&total); err != nil {
+				countRows.Close()
+				return err
+			}
+		}
+		if err := countRows.Err(); err != nil {
+			countRows.Close()
+			return err
+		}
+		countRows.Close()
+		listArgs := append(append([]any(nil), args...), pageSize, offset)
+		rows, err := tx.Query(ctx, `SELECT id,tenant_id,company_id,customer_id,quotation_number,status,issue_date,valid_until,currency,
+			subtotal,discount_total,tax_total,total,coalesce(converted_order_id,'00000000-0000-0000-0000-000000000000')
+			FROM quotations WHERE `+where+` ORDER BY issue_date DESC,id LIMIT $`+strconv.Itoa(arg)+` OFFSET $`+strconv.Itoa(arg+1), listArgs...)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var q Quotation
+			if err := rows.Scan(&q.ID, &q.TenantID, &q.CompanyID, &q.CustomerID, &q.QuotationNumber, &q.Status,
+				&q.IssueDate, &q.ValidUntil, &q.Currency, &q.Subtotal, &q.DiscountTotal, &q.TaxTotal, &q.Total, &q.ConvertedOrderID); err != nil {
+				return err
+			}
+			items = append(items, q)
+		}
+		return rows.Err()
+	})
+	return items, total, err
 }
 
 func (s *service) GetQuotationSnapshot(ctx context.Context, id uuid.UUID) (*Quotation, error) {

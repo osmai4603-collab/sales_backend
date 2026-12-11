@@ -43,6 +43,7 @@ type InvoicingService interface {
 	IssueCreditNote(ctx context.Context, note *CreditNote, original *SalesInvoice) (*CreditNote, error)
 	IssueDebitNote(ctx context.Context, note *DebitNote) (*DebitNote, error)
 	GetInvoiceSummary(ctx context.Context, id uuid.UUID) (*SalesInvoice, error)
+	ListInvoices(ctx context.Context, status string, page, pageSize int) ([]*SalesInvoice, int, error)
 }
 
 type InvoiceSnapshot = invoicingcontracts.InvoiceSnapshot
@@ -187,6 +188,32 @@ func (s *invoicingService) IssueDebitNote(_ context.Context, note *DebitNote) (*
 	s.debits[note.ID] = note
 	s.mu.Unlock()
 	return note, nil
+}
+func (s *invoicingService) ListInvoices(_ context.Context, status string, page, pageSize int) ([]*SalesInvoice, int, error) {
+	items := make([]*SalesInvoice, 0)
+	for _, invoice := range s.invoices {
+		if status != "" && invoice.CommercialStatus != status {
+			continue
+		}
+		copy := *invoice
+		items = append(items, &copy)
+	}
+	total := len(items)
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 || pageSize > 200 {
+		pageSize = 20
+	}
+	start := (page - 1) * pageSize
+	if start >= total {
+		return items[:0], total, nil
+	}
+	end := start + pageSize
+	if end > total {
+		end = total
+	}
+	return items[start:end], total, nil
 }
 func (s *invoicingService) GetInvoiceSummary(_ context.Context, id uuid.UUID) (*SalesInvoice, error) {
 	s.mu.RLock()

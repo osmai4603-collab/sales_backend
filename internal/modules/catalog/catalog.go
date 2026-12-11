@@ -23,6 +23,7 @@ const (
 )
 
 type UnitConversion = catalogcontracts.UnitConversion
+type UnitOfMeasure = catalogcontracts.UnitOfMeasure
 type SellableItem = catalogcontracts.SellableItem
 type CreateProduct = catalogcontracts.CreateProduct
 type CatalogService = catalogcontracts.CatalogService
