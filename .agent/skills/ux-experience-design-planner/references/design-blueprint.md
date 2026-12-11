@@ -13,15 +13,19 @@ Use `visual-direction-framework.md` to assess candidate directions. Describe the
 ## 3. Foundations
 
 ### Color tokens
+
 Use semantic roles rather than palette-only labels. Include background, surface/elevated surface, primary/secondary/accent, text hierarchy, border/divider, focus, selected, disabled, success, warning, danger, info, overlay, and visualization roles as applicable. Record light/dark mapping and actual contrast-check status.
 
 ### Typography
+
 Specify hierarchy for display, headings, body, labels, helper/error, captions, and numeric/data content as relevant. Address Arabic shaping, Latin coverage, fallback, line-height, weight, and resizing. Verify licensing/availability before claiming a specific font is approved.
 
 ### Spacing and layout
+
 Define spacing and sizing scales, content widths, grids, density modes, and responsive ranges with rationale. Avoid arbitrary values detached from product needs or platform requirements.
 
 ### Shape, elevation, and iconography
+
 Define border, radius, elevation, overlay, icon style, directional rules, and mirroring exceptions. Maintain sufficient visual differentiation in both themes.
 
 ## 4. Components and states

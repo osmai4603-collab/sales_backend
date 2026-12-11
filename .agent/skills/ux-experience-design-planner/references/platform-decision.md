@@ -3,16 +3,19 @@
 Do not choose a surface, OS, browser, version policy, or input mode without product/user/operational evidence. Distinguish the delivery surface from the operating system and physical form factor.
 
 ## 1. Candidate evaluation
+
 | Candidate surface | User/task fit | OS/browser context | Form factor | Input modes | Device capabilities | Connectivity/offline | Accessibility | Operational constraints | Decision/status |
 |---|---|---|---|---|---|---|---|---|---|
 
 ## 2. Target support matrix
+
 | Target surface | Named OS and version policy | Browser and version policy (if applicable) | Supported form factors/viewports | Input modes | Support level | Evidence/approval |
 |---|---|---|---|---|---|---|
 
 Support levels: Primary, Secondary, Optional, Pending, Out of scope.
 
 ## 3. Decision
+
 - Primary target:
 - Secondary targets:
 - Optional targets:
@@ -27,6 +30,7 @@ Support levels: Primary, Secondary, Optional, Pending, Out of scope.
 - Revisit trigger:
 
 ## 4. Decision guardrails
+
 - Do not invent supported OS/browser versions.
 - If exact support policy is unknown, mark it `Pending` and identify the owner/question.
 - Do not equate desktop with a specific OS, or web with a specific browser.

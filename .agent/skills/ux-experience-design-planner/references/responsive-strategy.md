@@ -19,7 +19,7 @@ Define how the experience changes with available space, input mode, orientation,
 Define ranges based on when the content or task becomes difficult to use. If numeric breakpoints are not supported by a design system or tested viewport, mark proposed values as provisional and explain how they should be validated.
 
 | Range/context | Usable area assumption | Layout strategy | Navigation | Density | Overflow behavior | Validation |
-|---|---|---|---|---|---|---|
+| --- | --- | --- | --- | --- | --- | --- |
 | Constrained | | | | | | |
 | Intermediate | | | | | | |
 | Expanded | | | | | | |
@@ -27,6 +27,7 @@ Define ranges based on when the content or task becomes difficult to use. If num
 ## 3. Pattern-specific behavior
 
 For each relevant pattern, state what changes and why:
+
 - global and contextual navigation;
 - sidebars and secondary panels;
 - tables and multi-column data;

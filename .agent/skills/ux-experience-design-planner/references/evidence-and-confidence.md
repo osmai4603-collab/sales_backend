@@ -21,7 +21,7 @@ Record what the source actually supports. Do not convert a stakeholder preferenc
 ## 2. Confidence levels
 
 | Confidence | Use when | Limitations to record |
-|---|---|---|
+| --- | --- | --- |
 | High | Direct, current, authoritative, and specific evidence supports the claim | Scope and exceptions |
 | Medium | Credible but indirect, partial, context-limited, or moderately dated evidence | What is not proven |
 | Low | Weak inference, ambiguity, assumption, or unverified secondary source | Validation required |

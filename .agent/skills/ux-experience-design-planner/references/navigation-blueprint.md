@@ -1,11 +1,13 @@
 # Navigation Blueprint — Required Structure
 
 ## Navigation goals
+
 - Primary user tasks:
 - Navigation principles:
 - Platform/form-factor scope:
 
 ## Information architecture
+
 ```text
 Product
 ├── UX-IA-001 Area
@@ -15,15 +17,19 @@ Product
 ```
 
 ## Navigation patterns by platform
+
 | Platform/form factor | Primary pattern | Secondary/contextual pattern | Utility navigation | Responsive transformation | Rationale/status |
 |---|---|---|---|---|---|
 
 ## Route inventory
+
 | Route ID | Destination/screen ID | Entry points | Exit destinations | Back behavior | Direct-entry behavior | Access condition | Unsaved/session behavior |
 |---|---|---|---|---|---|---|---|
 
 ## Critical journeys
+
 For each journey:
+
 - Journey ID and user goal
 - User group and preconditions
 - Entry point
@@ -37,6 +43,7 @@ For each journey:
 - Usability risks and status
 
 ## Navigation edge cases
+
 - Deep links and direct entry:
 - Refresh/re-entry:
 - Back behavior:
@@ -48,6 +55,7 @@ For each journey:
 - Offline/interrupted work:
 
 ## Consistency review
+
 - Labels consistent across IA, route inventory, and screen specs:
 - Orphan routes/screens:
 - Dead ends:

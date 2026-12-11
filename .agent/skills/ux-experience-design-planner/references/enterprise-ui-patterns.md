@@ -7,7 +7,7 @@ Use this reference when users handle many records, dense forms, operational queu
 ## 1. Choose density by user/task context
 
 | Context | Likely approach | Validate |
-|---|---|---|
+| --- | --- | --- |
 | Occasional or novice use | Comfortable spacing, visible explanations, progressive disclosure | Learnability and task completion |
 | Frequent professional workflows | Standard/compact density with stable layouts and shortcuts where justified | Speed, error rate, discoverability |
 | High-volume record review | Compact tables, sticky context, saved filters, batch actions where authorized | Scanability, selection safety, responsive behavior |
@@ -18,6 +18,7 @@ Do not assume all users prefer the same density. Consider role-based or user-sel
 ## 2. Data tables and record lists
 
 Specify:
+
 - row identity and primary information;
 - column priority and optional/hidden columns;
 - sorting semantics and active sort indication;
@@ -36,6 +37,7 @@ Never make critical actions available only through hover. Do not rely on color a
 ## 3. Forms and complex data entry
 
 Specify:
+
 - grouping and logical sequence;
 - required vs. optional fields;
 - defaults and source of defaults;

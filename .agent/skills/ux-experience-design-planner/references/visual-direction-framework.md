@@ -22,7 +22,7 @@ Select a visual direction that supports the product's users, tasks, trust requir
 These are starting hypotheses, not mandatory styles. Combine or adapt them when justified.
 
 | Direction family | Useful when | Typical strengths | Risks to control |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | Operational / enterprise | Frequent workflows, permissions, many records, complex tasks | Predictability, density, repeatability | Overcrowding, dated appearance, hidden hierarchy |
 | Analytical / data-centric | Reporting, monitoring, comparison, decision support | Strong hierarchy for trends and metrics | Color overload, chart ambiguity, poor small-screen behavior |
 | Transactional / commerce | Browse, compare, select, checkout, account tasks | Clear action hierarchy and trust cues | Promotional noise, confusing price/fee presentation |
@@ -37,7 +37,7 @@ Do not force one family onto every area. A product may need a coherent base syst
 Score each plausible direction using `Strong fit`, `Partial fit`, `Weak fit`, or `Unknown`. Do not invent numerical precision. Record evidence and confidence per criterion.
 
 | Criterion | Weight/importance | Candidate A | Candidate B | Candidate C | Evidence/notes |
-|---|---|---|---|---|---|
+| --- | --- | --- | --- | --- | --- |
 | User/task fit | Critical / High / Medium | | | | |
 | Information density fit | | | | | |
 | Trust and risk communication | | | | | |
@@ -53,6 +53,7 @@ Choose a direction only when the decision has a defensible basis. If important c
 ## 4. Describe the selected direction concretely
 
 Record:
+
 - visual character using observable traits (for example restrained/expressive, dense/spacious, neutral/brand-forward);
 - hierarchy and emphasis principles;
 - information density and whitespace policy;

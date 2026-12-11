@@ -7,6 +7,7 @@ This roadmap evolves `ux-experience-design-planner` while preserving its core id
 ## Delivered in version 1.1.0
 
 ### P0 — Output completeness and consistency
+
 - [x] Added templates for all 12 canonical deliverables.
 - [x] Added supporting templates for evidence, existing-interface assessment, and complex interactions.
 - [x] Aligned names and responsibilities between the deliverables, templates, README, and references.
@@ -16,6 +17,7 @@ This roadmap evolves `ux-experience-design-planner` while preserving its core id
 - [x] Defined deterministic gate and overall-readiness criteria.
 
 ### P1 — Design method depth
+
 - [x] Added a visual-direction decision framework.
 - [x] Added existing-interface assessment.
 - [x] Added interaction behavior specification.
@@ -25,6 +27,7 @@ This roadmap evolves `ux-experience-design-planner` while preserving its core id
 - [x] Clarified required Arabic/English locales vs. initial/fallback application locale.
 
 ### P2 — Evidence and governance foundations
+
 - [x] Added evidence quality/confidence guidance and source-conflict handling.
 - [x] Added change-impact mapping requirements.
 - [x] Added token/component governance and exception handling.
@@ -44,6 +47,7 @@ Run the skill against representative projects rather than treating package inspe
 6. **Existing product redesign** — preserve good patterns, identify defects, trace changes, and avoid destructive documentation updates.
 
 For each scenario, review:
+
 - source fidelity and evidence labels;
 - user/task coverage;
 - platform/OS decision quality;

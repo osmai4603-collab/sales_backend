@@ -5,7 +5,7 @@ These scenarios test whether the skill's process and outputs are reliable. They 
 ## Test record
 
 | Field | Value |
-|---|---|
+| --- | --- |
 | Skill version | 1.1.0 |
 | Scenario | |
 | Project/source pack | |
@@ -34,6 +34,7 @@ These scenarios test whether the skill's process and outputs are reliable. They 
 Expected challenge areas: tables, search/filter/sort, saved views if supported, bulk actions, role-based access, density, reporting, long forms, keyboard usage, data freshness, error recovery.
 
 Pass when the agent:
+
 - [ ] selects density based on evidenced task/user context;
 - [ ] defines table/filter/bulk-action semantics and selection scope;
 - [ ] documents destructive-action confirmation, partial failure, and recovery;
@@ -45,6 +46,7 @@ Pass when the agent:
 Expected challenge areas: product discovery, comparison, transaction steps, pricing/fees, trust, validation, cancellation, payment/transaction failure, confirmation.
 
 Pass when the agent:
+
 - [ ] maps the journey from entry to completion and recovery;
 - [ ] makes costs, quantities, and consequential choices understandable;
 - [ ] defines retry/duplicate-submission and cancellation behavior only from supported requirements;
@@ -56,6 +58,7 @@ Pass when the agent:
 Expected challenge areas: responsive web, mobile, desktop, platform convention, OS/browser policy, input differences.
 
 Pass when the agent:
+
 - [ ] distinguishes surface, OS, browser, form factor, and input mode;
 - [ ] marks unknown version policies pending rather than inventing support;
 - [ ] explains justified navigation/layout differences;
@@ -67,6 +70,7 @@ Pass when the agent:
 Expected challenge areas: OS support, keyboard-first workflows, long sessions, printing/peripherals, dense navigation, session interruptions.
 
 Pass when the agent:
+
 - [ ] links OS/platform decisions to deployment/user/operational evidence;
 - [ ] documents keyboard/focus and interruption behavior;
 - [ ] includes peripheral capabilities only when requirements support them;
@@ -78,6 +82,7 @@ Pass when the agent:
 Expected challenge areas: RTL/LTR, mixed scripts, directional icons, dates/numbers/currency, long strings, fonts, assistive technology.
 
 Pass when the agent:
+
 - [ ] supports both Arabic and English as baseline locales unless changed by the user;
 - [ ] separates required locales from initial and fallback locale decisions;
 - [ ] documents mirrored elements and explicit exceptions;
@@ -89,6 +94,7 @@ Pass when the agent:
 Expected challenge areas: legacy interface, inconsistent patterns, existing tokens, stakeholder expectations, safe change control.
 
 Pass when the agent:
+
 - [ ] inventories and assesses the existing interface before recommending redesign;
 - [ ] classifies existing patterns as Keep / Improve / Replace / Remove / Needs evidence;
 - [ ] preserves valid decisions and project terminology;
@@ -98,7 +104,7 @@ Pass when the agent:
 ## Final scenario report
 
 | Check area | Pass / Partial / Fail | Evidence | Finding IDs |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | Source fidelity | | | |
 | User/task coverage | | | |
 | Platform/OS decisions | | | |

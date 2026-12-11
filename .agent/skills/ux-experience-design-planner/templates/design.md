@@ -1,6 +1,7 @@
 # Design System and Visual Direction
 
 ## Document control
+
 - Product/project:
 - Artifact ID: `UX-DOC-DESIGN`
 - Version / status:
@@ -8,6 +9,7 @@
 - Sources and versions:
 
 ## 1. Design intent and visual direction
+
 - Product outcomes and user groups:
 - Experience principles:
 - Brand inputs and constraints:
@@ -17,19 +19,23 @@
 - Status: Approved / Recommendation / Pending
 
 ## 2. Foundations and semantic tokens
+
 ### 2.1 Color tokens
+
 | Token ID/name | Semantic purpose | Light value | Dark value | Contrast target/check | Usage / prohibited use | Status/source |
 |---|---|---|---|---|---|---|
 
 Use semantic roles rather than raw color names wherever possible. Do not mark contrast as verified unless it has been checked.
 
 ### 2.2 Typography
+
 | Role | Purpose | Arabic font/fallback | Latin font/fallback | Weight | Size/line-height rule | Notes/status |
 |---|---|---|---|---|---|---|
 
 Include display, heading, body, label, caption, helper/error, and numeric/data roles as applicable. Avoid hardcoding a font family without licensing, platform, and glyph-coverage evidence.
 
 ### 2.3 Spacing, sizing, and layout
+
 - Spacing scale and rationale:
 - Component sizing scale:
 - Content max-widths:
@@ -39,10 +45,12 @@ Include display, heading, body, label, caption, helper/error, and numeric/data r
 - Link to responsive strategy:
 
 ### 2.4 Shape, elevation, borders, and layering
+
 | Token/role | Rule/value | Use | Light/dark considerations | Status |
 |---|---|---|---|---|
 
 ### 2.5 Iconography, imagery, and illustration
+
 - Icon style and source constraints:
 - Directional vs non-directional icons:
 - Mirroring exceptions:
@@ -50,10 +58,12 @@ Include display, heading, body, label, caption, helper/error, and numeric/data r
 - Logo behavior per theme/locale:
 
 ## 3. Component inventory
+
 | Component ID | Component | Purpose | Variants/sizes | States | Density behavior | Responsive behavior | Accessibility/localization notes | Source screens/status |
 |---|---|---|---|---|---|---|---|---|
 
 ## 4. Interaction state conventions
+
 - Focus-visible:
 - Hover (where applicable):
 - Pressed/active:
@@ -67,6 +77,7 @@ Include display, heading, body, label, caption, helper/error, and numeric/data r
 - Feedback and status announcement:
 
 ## 5. Light and dark theme behavior
+
 - Supported modes:
 - Initial mode decision:
 - User override:
@@ -79,12 +90,14 @@ Include display, heading, body, label, caption, helper/error, and numeric/data r
 - Reduced-motion behavior during transitions:
 
 ## 6. Motion principles
+
 | Interaction | Purpose | Trigger | Motion guidance | Duration/easing policy | Reduced-motion alternative | Status |
 |---|---|---|---|---|---|---|
 
 Avoid decorative motion that delays task completion or communicates essential information only through animation.
 
 ## 7. Data visualization (when applicable)
+
 - Chart selection rules:
 - Color and non-color encoding:
 - Labels/units/precision:
@@ -94,6 +107,7 @@ Avoid decorative motion that delays task completion or communicates essential in
 - Accessible text/table alternative:
 
 ## 8. Content and writing style
+
 - Voice and tone:
 - Action-label conventions:
 - Date/number/currency formatting reference:
@@ -102,10 +116,12 @@ Avoid decorative motion that delays task completion or communicates essential in
 - Empty/loading/success messaging:
 
 ## 9. Responsive and density rules
+
 | Space/context | Layout changes | Navigation changes | Density changes | Component changes | Constraints |
 |---|---|---|---|---|---|
 
 ## 10. Design governance
+
 - Token naming convention:
 - Component contribution/approval process:
 - Ownership and source of truth:
@@ -115,5 +131,6 @@ Avoid decorative motion that delays task completion or communicates essential in
 - Cross-platform consistency policy:
 
 ## 11. Validation and unresolved items
+
 | ID | Rule/token/component | Check required | Method | Status/evidence | Owner |
 |---|---|---|---|---|---|
