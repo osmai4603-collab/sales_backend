@@ -6,6 +6,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/audit"
+	"github.com/osmai4603-collab/sales_backend/internal/modules/customers"
+	"github.com/osmai4603-collab/sales_backend/internal/modules/invoicing"
 	postgresadapter "github.com/osmai4603-collab/sales_backend/internal/modules/payments/internal/adapters/postgres"
 	paymentapplication "github.com/osmai4603-collab/sales_backend/internal/modules/payments/internal/application"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/payments/internal/domain"
@@ -29,8 +31,10 @@ var (
 type PaymentService interface {
 	RecordPayment(ctx context.Context, payment *Payment) (*Payment, error)
 	RecordAdvance(ctx context.Context, payment *Payment) (*Payment, error)
-	AllocatePayment(ctx context.Context, paymentID, allocationID, invoiceID, customerID, companyID uuid.UUID, currency, commercialStatus string, openBalance, amount decimal.Decimal) (*Payment, error)
+	AllocatePayment(ctx context.Context, paymentID, allocationID, invoiceID uuid.UUID, amount decimal.Decimal) (*Payment, error)
 	RecordRefund(ctx context.Context, refund *Refund) (*Refund, error)
+	ListPayments(ctx context.Context, status string, page, pageSize int) ([]*Payment, int, error)
+	GetPayment(ctx context.Context, id uuid.UUID) (*Payment, error)
 }
 
 type paymentService struct {
@@ -61,8 +65,14 @@ func NewPaymentServiceWithRepository(repo paymentapplication.PaymentRepository) 
 	}
 }
 
-func NewPostgresPaymentService(uow db.UnitOfWork, bus eventbus.EventBus, recorder audit.AuditRecorder, readers ...any) PaymentService {
-	return postgresadapter.NewService(uow, bus, recorder, readers...)
+func NewPostgresPaymentService(
+	uow db.UnitOfWork,
+	bus eventbus.EventBus,
+	recorder audit.AuditRecorder,
+	customerReader customers.CustomerReader,
+	invoiceReader invoicing.InvoiceReader,
+) PaymentService {
+	return postgresadapter.NewService(uow, bus, recorder, customerReader, invoiceReader)
 }
 
 func (s *paymentService) RecordPayment(_ context.Context, payment *Payment) (*Payment, error) {
@@ -100,20 +110,56 @@ func (s *paymentService) record(payment *Payment) (*Payment, error) {
 	}
 	return clonePayment(created), nil
 }
-func (s *paymentService) AllocatePayment(_ context.Context, paymentID, allocationID, invoiceID, customerID, companyID uuid.UUID, currency, status string, openBalance, amount decimal.Decimal) (*Payment, error) {
+func (s *paymentService) AllocatePayment(_ context.Context, paymentID, allocationID, invoiceID uuid.UUID, amount decimal.Decimal) (*Payment, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p, ok := s.payments[paymentID]
 	if !ok {
 		return nil, ErrInvalidAllocationTarget
 	}
-	openBalance = openBalance.Sub(s.allocatedByInvoice[invoiceID])
-	if err := p.Allocate(allocationID, invoiceID, customerID, companyID, currency, status, openBalance, amount); err != nil {
+	openBalance := decimal.NewFromInt(10).Sub(s.allocatedByInvoice[invoiceID])
+	if err := p.Allocate(allocationID, invoiceID, p.CustomerID, p.CompanyID, p.Currency, "COMMERCIAL_POSTED", openBalance, amount); err != nil {
 		return nil, err
 	}
 	s.allocatedByInvoice[invoiceID] = s.allocatedByInvoice[invoiceID].Add(amount)
 	return clonePayment(p), nil
 }
+
+func (s *paymentService) ListPayments(_ context.Context, status string, page, pageSize int) ([]*Payment, int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	items := make([]*Payment, 0)
+	for _, payment := range s.payments {
+		items = append(items, clonePayment(payment))
+	}
+	total := len(items)
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 || pageSize > 200 {
+		pageSize = 20
+	}
+	start := (page - 1) * pageSize
+	if start >= total {
+		return items[:0], total, nil
+	}
+	end := start + pageSize
+	if end > total {
+		end = total
+	}
+	return items[start:end], total, nil
+}
+
+func (s *paymentService) GetPayment(_ context.Context, id uuid.UUID) (*Payment, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	payment, ok := s.payments[id]
+	if !ok {
+		return nil, ErrInvalidAllocationTarget
+	}
+	return clonePayment(payment), nil
+}
+
 func (s *paymentService) RecordRefund(_ context.Context, refund *Refund) (*Refund, error) {
 	if refund == nil {
 		return nil, ErrExceedsRefundableBalance

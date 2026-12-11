@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sync"
 
 	"github.com/google/uuid"
 	securityauth "github.com/osmai4603-collab/sales_backend/internal/modules/security/internal/auth"
@@ -50,31 +49,15 @@ type authorizer struct {
 	resolver PermissionResolver
 }
 
-var (
-	defaultAuthorizerMu sync.RWMutex
-	defaultResolver     PermissionResolver
-)
-
+// NewAuthorizer creates an authorizer using the static role map.
 func NewAuthorizer() Authorizer {
-	defaultAuthorizerMu.RLock()
-	r := defaultResolver
-	defaultAuthorizerMu.RUnlock()
-	return authorizer{resolver: r}
+	return authorizer{}
 }
 
 // NewAuthorizerWithResolver creates an authorizer that resolves permissions via
 // resolver. If resolver is nil, the static in-memory role map is used.
 func NewAuthorizerWithResolver(resolver PermissionResolver) Authorizer {
 	return authorizer{resolver: resolver}
-}
-
-// SetDefaultAuthorizerResolver configures the package-level resolver used by
-// NewAuthorizer(). Pass nil to restore static
-// role-map behavior.
-func SetDefaultAuthorizerResolver(resolver PermissionResolver) {
-	defaultAuthorizerMu.Lock()
-	defaultResolver = resolver
-	defaultAuthorizerMu.Unlock()
 }
 
 func (a authorizer) Authorize(ctx context.Context, permission string) error {
@@ -162,6 +145,7 @@ func rolePermissions(roles []string) map[string]bool {
 			result["pricing.read"] = true
 		case "Cashier":
 			result["sales.read"] = true
+			result["sales.payment.record"] = true
 		case "Sales Auditor":
 			result["sales.read"] = true
 			result["pricing.read"] = true

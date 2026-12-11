@@ -30,15 +30,11 @@ type postgresFulfillmentService struct {
 	orderReader orders.OrderReader
 }
 
-func NewService(uow db.UnitOfWork, bus eventbus.EventBus, recorder audit.AuditRecorder, readers ...any) *postgresFulfillmentService {
-	service := &postgresFulfillmentService{uow: uow, bus: bus, audit: recorder, orderReader: orders.NewPostgresOrderReader()}
-	for _, reader := range readers {
-		switch typed := reader.(type) {
-		case orders.OrderReader:
-			service.orderReader = typed
-		}
+func NewService(uow db.UnitOfWork, bus eventbus.EventBus, recorder audit.AuditRecorder, orderReader orders.OrderReader) *postgresFulfillmentService {
+	if orderReader == nil {
+		orderReader = orders.NewPostgresOrderReader(nil, nil)
 	}
-	return service
+	return &postgresFulfillmentService{uow: uow, bus: bus, audit: recorder, orderReader: orderReader}
 }
 
 func cloneDelivery(d *Delivery) *Delivery {
@@ -123,6 +119,91 @@ func buildDeliveryCommercialPayload(ctx context.Context, tx db.Tx, delivery *Del
 	}, nil
 }
 
+func (s *postgresFulfillmentService) ListDeliveries(ctx context.Context, orderID uuid.UUID, page, pageSize int) ([]*Delivery, int, error) {
+	auth, ok := security.FromContext(ctx)
+	if !ok {
+		return nil, 0, security.ErrUnauthorized
+	}
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 || pageSize > 200 {
+		pageSize = 20
+	}
+	items := make([]*Delivery, 0)
+	var total int
+	offset := (page - 1) * pageSize
+	err := s.uow.WithinTx(ctx, func(tx db.Tx) error {
+		where := "tenant_id=$1 AND company_id=$2"
+		args := []any{auth.TenantID, auth.CompanyID}
+		if orderID != uuid.Nil {
+			where += " AND order_id=$3"
+			args = append(args, orderID)
+		}
+		countRows, err := tx.Query(ctx, "SELECT count(*) FROM deliveries WHERE "+where, args...)
+		if err != nil {
+			return err
+		}
+		if countRows.Next() {
+			if err := countRows.Scan(&total); err != nil {
+				countRows.Close()
+				return err
+			}
+		}
+		countRows.Close()
+		listArgs := append(append([]any(nil), args...), pageSize, offset)
+		rows, err := tx.Query(ctx, `SELECT id,tenant_id,company_id,order_id,delivery_number,status FROM deliveries WHERE `+where+` ORDER BY created_at DESC,id LIMIT $`+fmt.Sprint(len(args)+1)+` OFFSET $`+fmt.Sprint(len(args)+2), listArgs...)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			d := &Delivery{}
+			if err := rows.Scan(&d.ID, &d.TenantID, &d.CompanyID, &d.OrderID, &d.DeliveryNumber, &d.Status); err != nil {
+				return err
+			}
+			items = append(items, d)
+		}
+		return rows.Err()
+	})
+	return items, total, err
+}
+func (s *postgresFulfillmentService) GetDelivery(ctx context.Context, id uuid.UUID) (*Delivery, error) {
+	auth, ok := security.FromContext(ctx)
+	if !ok {
+		return nil, security.ErrUnauthorized
+	}
+	var d *Delivery
+	err := s.uow.WithinTx(ctx, func(tx db.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT id,tenant_id,company_id,order_id,delivery_number,status FROM deliveries WHERE id=$1 AND tenant_id=$2 AND company_id=$3`, id, auth.TenantID, auth.CompanyID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		if !rows.Next() {
+			return ErrOverDeliveryNotAllowed
+		}
+		d = &Delivery{}
+		if err := rows.Scan(&d.ID, &d.TenantID, &d.CompanyID, &d.OrderID, &d.DeliveryNumber, &d.Status); err != nil {
+			return err
+		}
+		rows.Close()
+		lineRows, err := tx.Query(ctx, `SELECT id,order_line_id,quantity FROM delivery_lines WHERE delivery_id=$1`, id)
+		if err != nil {
+			return err
+		}
+		defer lineRows.Close()
+		for lineRows.Next() {
+			var l DeliveryLine
+			if err := lineRows.Scan(&l.ID, &l.OrderLineID, &l.Quantity); err != nil {
+				return err
+			}
+			d.Lines = append(d.Lines, l)
+		}
+		return lineRows.Err()
+	})
+	return d, err
+}
 func (s *postgresFulfillmentService) RecordDelivery(ctx context.Context, cmd fulfillmentapplication.RecordDeliveryCommand) (*Delivery, error) {
 	auth, ok := security.FromContext(ctx)
 	if !ok {

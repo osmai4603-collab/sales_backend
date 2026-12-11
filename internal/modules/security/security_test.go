@@ -54,13 +54,14 @@ func TestAuthorizationMiddlewareEnforcesRolePermissions(t *testing.T) {
 	}{
 		{name: "auditor cannot create", role: "Sales Auditor", permission: "sales.create", wantStatus: http.StatusForbidden},
 		{name: "cashier cannot approve", role: "Cashier", permission: "sales.approve", wantStatus: http.StatusForbidden},
+		{name: "cashier can record payment", role: "Cashier", permission: "sales.payment.record", wantStatus: http.StatusNoContent},
 		{name: "integration operator cannot create", role: "Integration Operator", permission: "sales.create", wantStatus: http.StatusForbidden},
 		{name: "manager can approve", role: "Sales Manager", permission: "sales.approve", wantStatus: http.StatusNoContent},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			handler := httpmiddleware.Authorization(tt.permission, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			handler := httpmiddleware.Authorization(NewAuthorizer(), tt.permission, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.WriteHeader(http.StatusNoContent)
 			}))
 			req := httptest.NewRequest(http.MethodPost, "/", nil)

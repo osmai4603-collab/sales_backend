@@ -79,6 +79,7 @@ components:
             - not_found
             - request_timeout
             - conflict
+            - idempotency_key_reused
             - credit_blocked
             - customer_not_eligible
             - unprocessable_entity
@@ -208,14 +209,18 @@ components:
           schema: {$ref: '#/components/schemas/Error'}
 
 paths:
-  /customers:
+  /api/v1/customers:
     get:
       tags: [customers]
+      x-rbac: sales.read
       parameters:
-        - $ref: '#/components/parameters/Cursor'
-        - $ref: '#/components/parameters/Limit'
+        - {name: page, in: query, schema: {type: integer, minimum: 1, default: 1}}
+        - {name: page_size, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 20}}
+        - {name: q, in: query, schema: {type: string}}
+        - {name: status, in: query, schema: {type: string}}
       responses:
-        '200': {description: Customer collection}
+        '200': {description: Paginated customers}
+        '400': {$ref: '#/components/responses/400'}
         default: {$ref: '#/components/responses/DomainError'}
     post:
       tags: [customers]
@@ -226,27 +231,12 @@ paths:
         - $ref: '#/parameters/IdempotencyKey'
       responses:
         '201': {description: Customer created}
+        '400': {$ref: '#/components/responses/400'}
+        '409': {$ref: '#/components/responses/409'}
         '422': {$ref: '#/components/responses/422'}
         default: {$ref: '#/components/responses/DomainError'}
 
-  /catalog/items:
-    get:
-      tags: [catalog]
-      responses:
-        '200': {description: Catalog item collection}
-        default: {$ref: '#/components/responses/DomainError'}
-    post:
-      tags: [catalog]
-      parameters:
-        - $ref: '#/parameters/TenantId'
-        - $ref: '#/parameters/CompanyId'
-        - $ref: '#/parameters/CorrelationId'
-        - $ref: '#/parameters/IdempotencyKey'
-      responses:
-        '201': {description: Catalog item created}
-        default: {$ref: '#/components/responses/DomainError'}
-
-  /customers/{id}:
+  /api/v1/customers/{id}:
     get:
       tags: [customers]
       parameters:
@@ -259,7 +249,7 @@ paths:
         '404': {$ref: '#/components/responses/404'}
         default: {$ref: '#/components/responses/DomainError'}
 
-  /customers/{id}/status:
+  /api/v1/customers/{id}/status:
     patch:
       tags: [customers]
       parameters:
@@ -272,7 +262,30 @@ paths:
         '422': {$ref: '#/components/responses/422'}
         default: {$ref: '#/components/responses/DomainError'}
 
-  /products:
+  /api/v1/uoms:
+    get:
+      tags: [catalog]
+      x-rbac: sales.read
+      parameters:
+        - $ref: '#/parameters/TenantId'
+        - $ref: '#/parameters/CompanyId'
+      responses:
+        '200':
+          description: Units of measure available in the current tenant and company
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [id, code, name]
+                  properties:
+                    ID: {type: string, format: uuid}
+                    Code: {type: string}
+                    Name: {type: string}
+        default: {$ref: '#/components/responses/DomainError'}
+
+  /api/v1/products:
     get:
       tags: [catalog]
       responses:
@@ -285,7 +298,7 @@ paths:
         '422': {$ref: '#/components/responses/422'}
         default: {$ref: '#/components/responses/DomainError'}
 
-  /products/{id}:
+  /api/v1/products/{id}:
     get:
       tags: [catalog]
       parameters:
@@ -298,7 +311,7 @@ paths:
         '404': {$ref: '#/components/responses/404'}
         default: {$ref: '#/components/responses/DomainError'}
 
-  /pricing/quotes:
+  /api/v1/pricing/quotes:
     post:
       tags: [pricing]
       parameters:
@@ -310,7 +323,20 @@ paths:
         '200': {description: Exact pricing breakdown}
         default: {$ref: '#/components/responses/DomainError'}
 
-  /quotations:
+  /api/v1/quotations:
+    get:
+      tags: [quotations]
+      x-rbac: sales.read
+      parameters:
+        - {name: page, in: query, schema: {type: integer, minimum: 1, default: 1}}
+        - {name: page_size, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 20}}
+        - {name: customer_id, in: query, schema: {type: string, format: uuid}}
+        - {name: status, in: query, schema: {type: string}}
+        - {name: q, in: query, schema: {type: string}}
+      responses:
+        '200': {description: Paginated quotations}
+        '400': {$ref: '#/components/responses/400'}
+        default: {$ref: '#/components/responses/DomainError'}
     post:
       tags: [quotations]
       parameters:
@@ -320,9 +346,22 @@ paths:
         - $ref: '#/parameters/IdempotencyKey'
       responses:
         '201': {description: Quotation created}
+        '400': {$ref: '#/components/responses/400'}
+        '409': {$ref: '#/components/responses/409'}
         default: {$ref: '#/components/responses/DomainError'}
 
-  /quotations/{id}/confirm:
+  /api/v1/quotations/{id}:
+    get:
+      tags: [quotations]
+      x-rbac: sales.read
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Quotation detail}
+        '404': {$ref: '#/components/responses/404'}
+        default: {$ref: '#/components/responses/DomainError'}
+
+  /api/v1/quotations/{id}/confirm:
     post:
       tags: [quotations]
       parameters:
@@ -335,7 +374,18 @@ paths:
         '409': {$ref: '#/components/responses/409'}
         default: {$ref: '#/components/responses/DomainError'}
 
-  /orders:
+  /api/v1/orders:
+    get:
+      tags: [orders]
+      x-rbac: sales.read
+      parameters:
+        - {name: page, in: query, schema: {type: integer, minimum: 1, default: 1}}
+        - {name: page_size, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 20}}
+        - {name: status, in: query, schema: {type: string}}
+      responses:
+        '200': {description: Paginated sales orders}
+        '400': {$ref: '#/components/responses/400'}
+        default: {$ref: '#/components/responses/DomainError'}
     post:
       tags: [orders]
       parameters:
@@ -346,13 +396,39 @@ paths:
       responses:
         '201': {description: Sales order created}
         '202': {description: Sales order requires approval}
+        '400': {$ref: '#/components/responses/400'}
+        '409': {$ref: '#/components/responses/409'}
         default: {$ref: '#/components/responses/DomainError'}
 
-  /orders/{orderId}/deliveries:
+  /api/v1/deliveries:
+    get:
+      tags: [fulfillment]
+      x-rbac: sales.read
+      parameters:
+        - {name: page, in: query, schema: {type: integer, minimum: 1, default: 1}}
+        - {name: page_size, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 20}}
+        - {name: order_id, in: query, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Paginated deliveries}
+        '400': {$ref: '#/components/responses/400'}
+        default: {$ref: '#/components/responses/DomainError'}
+
+  /api/v1/deliveries/{id}:
+    get:
+      tags: [fulfillment]
+      x-rbac: sales.read
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Delivery detail}
+        '404': {$ref: '#/components/responses/404'}
+        default: {$ref: '#/components/responses/DomainError'}
+
+  /api/v1/orders/{id}/deliveries:
     post:
       tags: [fulfillment]
       parameters:
-        - name: orderId
+        - name: id
           in: path
           required: true
           schema: {$ref: '#/components/schemas/UUID'}
@@ -362,9 +438,22 @@ paths:
         - $ref: '#/parameters/IdempotencyKey'
       responses:
         '201': {description: Delivery recorded}
+        '400': {$ref: '#/components/responses/400'}
+        '409': {$ref: '#/components/responses/409'}
         default: {$ref: '#/components/responses/DomainError'}
 
-  /invoices:
+  /api/v1/invoices:
+    get:
+      tags: [invoicing]
+      x-rbac: sales.read
+      parameters:
+        - {name: page, in: query, schema: {type: integer, minimum: 1, default: 1}}
+        - {name: page_size, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 20}}
+        - {name: status, in: query, schema: {type: string}}
+      responses:
+        '200': {description: Paginated invoices}
+        '400': {$ref: '#/components/responses/400'}
+        default: {$ref: '#/components/responses/DomainError'}
     post:
       tags: [invoicing]
       parameters:
@@ -379,31 +468,25 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Invoice'
+        '400': {$ref: '#/components/responses/400'}
+        '409': {$ref: '#/components/responses/409'}
         default: {$ref: '#/components/responses/DomainError'}
 
-  /invoices/{invoiceId}:
+  /api/v1/payments:
     get:
-      tags: [invoicing]
+      tags: [payments]
+      x-rbac: sales.read
       parameters:
-        - name: invoiceId
-          in: path
-          required: true
-          schema: {$ref: '#/components/schemas/UUID'}
-        - $ref: '#/parameters/TenantId'
-        - $ref: '#/parameters/CompanyId'
-        - $ref: '#/parameters/CorrelationId'
+        - {name: page, in: query, schema: {type: integer, minimum: 1, default: 1}}
+        - {name: page_size, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 20}}
+        - {name: status, in: query, schema: {type: string}}
       responses:
-        '200':
-          description: Invoice state
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Invoice'
+        '200': {description: Paginated payments}
+        '400': {$ref: '#/components/responses/400'}
         default: {$ref: '#/components/responses/DomainError'}
-
-  /payments:
     post:
       tags: [payments]
+      x-rbac: sales.payment.record
       parameters:
         - $ref: '#/parameters/TenantId'
         - $ref: '#/parameters/CompanyId'
@@ -413,7 +496,18 @@ paths:
         '201': {description: Payment recorded}
         default: {$ref: '#/components/responses/DomainError'}
 
-  /returns:
+  /api/v1/returns:
+    get:
+      tags: [returns]
+      x-rbac: sales.read
+      parameters:
+        - {name: page, in: query, schema: {type: integer, minimum: 1, default: 1}}
+        - {name: page_size, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 20}}
+        - {name: status, in: query, schema: {type: string}}
+      responses:
+        '200': {description: Paginated returns}
+        '400': {$ref: '#/components/responses/400'}
+        default: {$ref: '#/components/responses/DomainError'}
     post:
       tags: [returns]
       parameters:
@@ -423,44 +517,256 @@ paths:
         - $ref: '#/parameters/IdempotencyKey'
       responses:
         '201': {description: Return requested}
+        '400': {$ref: '#/components/responses/400'}
+        '409': {$ref: '#/components/responses/409'}
         default: {$ref: '#/components/responses/DomainError'}
 
-  /integration/events/{eventId}:
+  /api/v1/orders/{id}:
     get:
-      tags: [integration]
+      tags: [orders]
+      x-rbac: sales.read
       parameters:
-        - name: eventId
-          in: path
-          required: true
-          schema:
-            type: string
-        - $ref: '#/parameters/TenantId'
-        - $ref: '#/parameters/CompanyId'
-        - $ref: '#/parameters/CorrelationId'
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
       responses:
-        '200': {description: Integration event status}
+        '200': {description: Sales order detail}
         '404': {$ref: '#/components/responses/404'}
         default: {$ref: '#/components/responses/DomainError'}
 
-  /outbound/customers/{customerRef}/exposure:
-    get:
-      tags: [credit]
+  /api/v1/orders/{id}/confirm:
+    post:
+      tags: [orders]
+      x-rbac: sales.modify
       parameters:
-        - name: customerRef
-          in: path
-          required: true
-          schema:
-            type: string
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Order confirmed}
+        '409': {$ref: '#/components/responses/409'}
+        default: {$ref: '#/components/responses/DomainError'}
+
+  /api/v1/orders/{id}/approve:
+    post:
+      tags: [orders]
+      x-rbac: sales.approve
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Order approved}
+        '409': {$ref: '#/components/responses/409'}
+        default: {$ref: '#/components/responses/DomainError'}
+
+  /api/v1/orders/{id}/cancel:
+    post:
+      tags: [orders]
+      x-rbac: sales.modify
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Order cancelled}
+        '409': {$ref: '#/components/responses/409'}
+        default: {$ref: '#/components/responses/DomainError'}
+
+  /api/v1/invoices/{id}:
+    get:
+      tags: [invoicing]
+      x-rbac: sales.read
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Invoice detail}
+        '404': {$ref: '#/components/responses/404'}
+        default: {$ref: '#/components/responses/DomainError'}
+
+  /api/v1/invoices/{id}/approve:
+    post:
+      tags: [invoicing]
+      x-rbac: sales.approve
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Invoice approved}
+        '409': {$ref: '#/components/responses/409'}
+        default: {$ref: '#/components/responses/DomainError'}
+
+  /api/v1/credit-notes:
+    post:
+      tags: [invoicing]
+      x-rbac: sales.modify
+      responses:
+        '201': {description: Credit note created}
+        '422': {$ref: '#/components/responses/422'}
+        default: {$ref: '#/components/responses/DomainError'}
+
+  /api/v1/debit-notes:
+    post:
+      tags: [invoicing]
+      x-rbac: sales.modify
+      responses:
+        '201': {description: Debit note created}
+        '422': {$ref: '#/components/responses/422'}
+        default: {$ref: '#/components/responses/DomainError'}
+
+  /api/v1/payments/{id}:
+    get:
+      tags: [payments]
+      x-rbac: sales.read
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Payment detail}
+        '404': {$ref: '#/components/responses/404'}
+        default: {$ref: '#/components/responses/DomainError'}
+
+  /api/v1/payments/{id}/allocate:
+    post:
+      tags: [payments]
+      x-rbac: sales.payment.record
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [invoice_id, amount]
+              properties:
+                invoice_id: {type: string, format: uuid}
+                amount: {$ref: '#/components/schemas/Decimal'}
+                allocation_id: {type: string, format: uuid}
+      responses:
+        '200': {description: Payment allocation updated}
+        '422': {$ref: '#/components/responses/422'}
+        default: {$ref: '#/components/responses/DomainError'}
+
+  /api/v1/advances:
+    post:
+      tags: [payments]
+      x-rbac: sales.payment.record
+      responses:
+        '201': {description: Advance recorded}
+        '422': {$ref: '#/components/responses/422'}
+        default: {$ref: '#/components/responses/DomainError'}
+
+  /api/v1/refunds:
+    post:
+      tags: [payments]
+      x-rbac: sales.modify
+      parameters:
         - $ref: '#/parameters/TenantId'
         - $ref: '#/parameters/CompanyId'
         - $ref: '#/parameters/CorrelationId'
+        - $ref: '#/parameters/IdempotencyKey'
+      responses:
+        '201': {description: Refund recorded}
+        '400': {$ref: '#/components/responses/400'}
+        '409': {$ref: '#/components/responses/409'}
+        '422': {$ref: '#/components/responses/422'}
+        default: {$ref: '#/components/responses/DomainError'}
+
+  /api/v1/returns/{id}:
+    get:
+      tags: [returns]
+      x-rbac: sales.read
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Return detail}
+        '404': {$ref: '#/components/responses/404'}
+        default: {$ref: '#/components/responses/DomainError'}
+
+  /api/v1/returns/{id}/approve:
+    post:
+      tags: [returns]
+      x-rbac: sales.approve
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Return approved}
+        '409': {$ref: '#/components/responses/409'}
+        default: {$ref: '#/components/responses/DomainError'}
+
+  /api/v1/returns/{id}/inspect:
+    post:
+      tags: [returns]
+      x-rbac: sales.modify
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Return inspection recorded}
+        '409': {$ref: '#/components/responses/409'}
+        default: {$ref: '#/components/responses/DomainError'}
+
+  /api/v1/returns/{id}/complete:
+    post:
+      tags: [returns]
+      x-rbac: sales.modify
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Return completed}
+        '409': {$ref: '#/components/responses/409'}
+        default: {$ref: '#/components/responses/DomainError'}
+
+  /api/v1/returns/{id}/reject:
+    post:
+      tags: [returns]
+      x-rbac: sales.approve
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Return rejected}
+        '409': {$ref: '#/components/responses/409'}
+        default: {$ref: '#/components/responses/DomainError'}
+
+  /api/v1/reports/sales-summary:
+    get:
+      tags: [sales_reporting]
+      x-rbac: sales.read
+      responses:
+        '200': {description: Sales summary}
+        default: {$ref: '#/components/responses/DomainError'}
+
+  /api/v1/reports/fulfillment-backlog:
+    get:
+      tags: [sales_reporting]
+      x-rbac: sales.read
+      responses:
+        '200': {description: Fulfillment backlog}
+        default: {$ref: '#/components/responses/DomainError'}
+
+  /api/v1/reports/commercial-aging:
+    get:
+      tags: [sales_reporting]
+      x-rbac: sales.read
+      responses:
+        '200': {description: Commercial aging report}
+        default: {$ref: '#/components/responses/DomainError'}
+
+  /metrics:
+    get:
+      tags: [observability]
+      x-rbac: integration.read
       responses:
         '200':
-          description: Credit exposure snapshot from accountant integration
+          description: Prometheus text metrics
           content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/CreditExposure'
-        '404': {$ref: '#/components/responses/404'}
-        '503': {$ref: '#/components/responses/503'}
+            text/plain:
+              schema: {type: string}
+        default: {$ref: '#/components/responses/DomainError'}
+
+  /healthz:
+    get:
+      tags: [observability]
+      security: []
+      responses:
+        '200': {description: API process is alive}
+        default: {$ref: '#/components/responses/DomainError'}
+
+  /readyz:
+    get:
+      tags: [observability]
+      security: []
+      responses:
+        '200': {description: API is ready and database is reachable}
+        '503': {description: API is draining or database is unavailable}
         default: {$ref: '#/components/responses/DomainError'}

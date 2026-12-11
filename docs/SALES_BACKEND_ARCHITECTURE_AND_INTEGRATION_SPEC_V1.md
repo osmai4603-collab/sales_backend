@@ -96,8 +96,9 @@
 | `sales.advance.received` | `sales_advance` | `MULTIPLE_DERIVATIONS` | `ATOMIC`؛ لا يتطلب `lines`؛ يتطلب: `document`, `customer`, `positive_total` |
 
 > [!IMPORTANT]
-> **فجوة مكتشفة يجب حسمها قبل المرحلة 3:**  
-> أحداث التحصيل (`customer_payment`)، رد المبالغ (`sales_refund`)، والتسويات (`sales_adjustment`) غير مسجلة حاليًا في `accountant_integration/internal/sectors/sales.go`. يجب إضافتها كأحداث رسمية في `accountant_integration` قبل إرسالها من `sales_backend`.
+> **حالة التنفيذ الحالية:** يعترف ACL حاليًا بأحداث التحصيل `CustomerPaymentRecorded` ورده `SalesRefundIssued`/`RefundIssued` ويترجمها إلى `sales.payment.received` و`sales.refund.issued`. لم يسبق وجود هذين الحدثين كأحداث رسمية في هذا الجزء من المواصفة، لذا يتطلب توافق بيئة المحاسبة الاحتفاظ بالمناظر المكافئة.
+>
+> يبقى `sales.adjustment.posted` غير منفذ في ACL ولا يجوز إرسال نوع داخلي مكافئ له حتى تُضيف ترجمة صريحة وتعتمدها الوثيقة والعقد الخارجي.
 
 ### 4.3 عقد الإدخال على السلك (`inboundWireEvent`)
 

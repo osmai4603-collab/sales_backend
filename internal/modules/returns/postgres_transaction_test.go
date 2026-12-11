@@ -88,10 +88,13 @@ func TestPostgresReturnWorkflowClosesRowsBetweenStatements(t *testing.T) {
 	}
 
 	bus := eventbus.New()
-	if err := invoicing.RegisterReturnApprovalHandler(bus, bus, nil, customers.NewPostgresCustomerReader(), orders.NewPostgresOrderReader()); err != nil {
+	if err := invoicing.RegisterReturnApprovalHandler(
+		bus, bus, nil, customers.NewPostgresCustomerReader(),
+		orders.NewPostgresOrderReader(nil, nil),
+	); err != nil {
 		t.Fatalf("register return approval handler: %v", err)
 	}
-	service := NewPostgresReturnsService(unitOfWork, bus, nil)
+	service := NewPostgresReturnsService(unitOfWork, bus, nil, nil, nil, nil)
 	authContext := security.WithContext(ctx, security.AuthContext{
 		UserID: userID, TenantID: tenantID, CompanyID: companyID, CorrelationID: uuid.NewString(),
 	})

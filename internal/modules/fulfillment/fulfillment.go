@@ -10,6 +10,7 @@ import (
 	fulfillmentapplication "github.com/osmai4603-collab/sales_backend/internal/modules/fulfillment/internal/application"
 	fulfillmentcontracts "github.com/osmai4603-collab/sales_backend/internal/modules/fulfillment/internal/contracts"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/fulfillment/internal/domain"
+	"github.com/osmai4603-collab/sales_backend/internal/modules/orders"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/db"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/eventbus"
 	"github.com/shopspring/decimal"
@@ -29,6 +30,8 @@ var (
 type FulfillmentService interface {
 	RecordDelivery(ctx context.Context, cmd RecordDeliveryCommand) (*Delivery, error)
 	GetDeliveredSummary(ctx context.Context, orderID uuid.UUID) (map[uuid.UUID]decimal.Decimal, error)
+	ListDeliveries(ctx context.Context, orderID uuid.UUID, page, pageSize int) ([]*Delivery, int, error)
+	GetDelivery(ctx context.Context, id uuid.UUID) (*Delivery, error)
 }
 
 type DeliverySnapshot = fulfillmentcontracts.DeliverySnapshot
@@ -51,8 +54,14 @@ func NewFulfillmentService() FulfillmentService {
 func NewFulfillmentServiceWithRepository(repo fulfillmentapplication.DeliveryRepository) FulfillmentService {
 	return &fulfillmentService{store: make(map[uuid.UUID]*Delivery), delivered: make(map[uuid.UUID]map[uuid.UUID]decimal.Decimal), repo: repo}
 }
-func NewPostgresFulfillmentService(uow db.UnitOfWork, bus eventbus.EventBus, recorder audit.AuditRecorder, readers ...any) FulfillmentService {
-	return postgresadapter.NewService(uow, bus, recorder, readers...)
+
+func NewPostgresFulfillmentService(
+	uow db.UnitOfWork,
+	bus eventbus.EventBus,
+	recorder audit.AuditRecorder,
+	orderReader orders.OrderReader,
+) FulfillmentService {
+	return postgresadapter.NewService(uow, bus, recorder, orderReader)
 }
 func (s *fulfillmentService) RecordDelivery(_ context.Context, cmd RecordDeliveryCommand) (*Delivery, error) {
 	s.mu.Lock()
@@ -104,6 +113,43 @@ func (s *fulfillmentService) RecordDelivery(_ context.Context, cmd RecordDeliver
 		}
 	}
 	return cloneDelivery(created), nil
+}
+func (s *fulfillmentService) ListDeliveries(ctx context.Context, orderID uuid.UUID, page, pageSize int) ([]*Delivery, int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	items := make([]*Delivery, 0)
+	for _, d := range s.store {
+		if orderID != uuid.Nil && d.OrderID != orderID {
+			continue
+		}
+		copy := cloneDelivery(d)
+		items = append(items, copy)
+	}
+	total := len(items)
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 || pageSize > 200 {
+		pageSize = 20
+	}
+	start := (page - 1) * pageSize
+	if start >= total {
+		return items[:0], total, nil
+	}
+	end := start + pageSize
+	if end > total {
+		end = total
+	}
+	return items[start:end], total, nil
+}
+func (s *fulfillmentService) GetDelivery(_ context.Context, id uuid.UUID) (*Delivery, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	d, ok := s.store[id]
+	if !ok {
+		return nil, ErrOverDeliveryNotAllowed
+	}
+	return cloneDelivery(d), nil
 }
 func (s *fulfillmentService) GetDeliveredSummary(_ context.Context, orderID uuid.UUID) (map[uuid.UUID]decimal.Decimal, error) {
 	s.mu.Lock()

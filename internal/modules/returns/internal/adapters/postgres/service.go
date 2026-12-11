@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/google/uuid"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/audit"
@@ -32,24 +33,27 @@ type postgresReturnsService struct {
 	orderReader    orders.OrderReader
 }
 
-func NewService(uow db.UnitOfWork, bus eventbus.EventBus, recorder audit.AuditRecorder, readers ...any) *postgresReturnsService {
-	service := &postgresReturnsService{
+func NewService(
+	uow db.UnitOfWork,
+	bus eventbus.EventBus,
+	recorder audit.AuditRecorder,
+	invoiceReader invoicing.InvoiceReader,
+	deliveryReader fulfillment.DeliveryReader,
+	orderReader orders.OrderReader,
+) *postgresReturnsService {
+	if invoiceReader == nil {
+		invoiceReader = invoicing.NewPostgresInvoiceReader()
+	}
+	if deliveryReader == nil {
+		deliveryReader = fulfillment.NewPostgresDeliveryReader(uow)
+	}
+	if orderReader == nil {
+		orderReader = orders.NewPostgresOrderReader(nil, nil)
+	}
+	return &postgresReturnsService{
 		uow: uow, bus: bus, audit: recorder,
-		invoiceReader:  invoicing.NewPostgresInvoiceReader(),
-		deliveryReader: fulfillment.NewPostgresDeliveryReader(uow),
-		orderReader:    orders.NewPostgresOrderReader(),
+		invoiceReader: invoiceReader, deliveryReader: deliveryReader, orderReader: orderReader,
 	}
-	for _, reader := range readers {
-		switch typed := reader.(type) {
-		case invoicing.InvoiceReader:
-			service.invoiceReader = typed
-		case fulfillment.DeliveryReader:
-			service.deliveryReader = typed
-		case orders.OrderReader:
-			service.orderReader = typed
-		}
-	}
-	return service
 }
 
 func cloneReturn(r *SalesReturn) *SalesReturn {
@@ -452,6 +456,55 @@ func (s *postgresReturnsService) transitionReturn(ctx context.Context, id uuid.U
 	return result, nil
 }
 
+func (s *postgresReturnsService) ListReturns(ctx context.Context, status string, page, pageSize int) ([]*SalesReturn, int, error) {
+	auth, ok := security.FromContext(ctx)
+	if !ok {
+		return nil, 0, security.ErrUnauthorized
+	}
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 || pageSize > 200 {
+		pageSize = 20
+	}
+	items := make([]*SalesReturn, 0)
+	var total int
+	offset := (page - 1) * pageSize
+	err := s.uow.WithinTx(ctx, func(tx db.Tx) error {
+		where := "tenant_id=$1 AND company_id=$2"
+		args := []any{auth.TenantID, auth.CompanyID}
+		if status != "" {
+			where += " AND status=$3"
+			args = append(args, status)
+		}
+		countRows, err := tx.Query(ctx, "SELECT count(*) FROM sales_returns WHERE "+where, args...)
+		if err != nil {
+			return err
+		}
+		if countRows.Next() {
+			if err := countRows.Scan(&total); err != nil {
+				countRows.Close()
+				return err
+			}
+		}
+		countRows.Close()
+		listArgs := append(append([]any(nil), args...), pageSize, offset)
+		rows, err := tx.Query(ctx, `SELECT id,tenant_id,company_id,status,reason,coalesce(original_invoice_id,'00000000-0000-0000-0000-000000000000'::uuid),coalesce(delivery_id,'00000000-0000-0000-0000-000000000000'::uuid),return_number FROM sales_returns WHERE `+where+` ORDER BY created_at DESC,id LIMIT $`+fmt.Sprint(len(args)+1)+` OFFSET $`+fmt.Sprint(len(args)+2), listArgs...)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			r := &SalesReturn{}
+			if err := rows.Scan(&r.ID, &r.TenantID, &r.CompanyID, &r.Status, &r.Reason, &r.OriginalInvoiceID, &r.DeliveryID, &r.ReturnNumber); err != nil {
+				return err
+			}
+			items = append(items, r)
+		}
+		return rows.Err()
+	})
+	return items, total, err
+}
 func (s *postgresReturnsService) GetReturnSummary(ctx context.Context, id uuid.UUID) (*SalesReturn, error) {
 	auth, ok := security.FromContext(ctx)
 	if !ok {

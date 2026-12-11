@@ -96,7 +96,7 @@ func TestPostgresOrderResolvesCustomerPriceListBeforeGlobal(t *testing.T) {
 			t.Fatalf("seed pricing order test: %v", err)
 		}
 	}
-	service := ordersmodule.NewPostgresOrderService(unitOfWork, nil, nil)
+	service := ordersmodule.NewPostgresOrderService(unitOfWork, nil, nil, nil, nil, nil, nil, nil)
 	authContext := security.WithContext(ctx, security.AuthContext{
 		UserID: uuid.New(), TenantID: tenantID, CompanyID: companyID, CorrelationID: uuid.NewString(),
 	})
@@ -160,7 +160,7 @@ func TestPostgresConfirmedOrderKeepsPricingSnapshot(t *testing.T) {
 		}
 	}
 
-	orderService := ordersmodule.NewPostgresOrderService(unitOfWork, nil, nil)
+	orderService := ordersmodule.NewPostgresOrderService(unitOfWork, nil, nil, nil, nil, nil, nil, nil)
 	authContext := security.WithContext(ctx, security.AuthContext{
 		UserID: uuid.New(), TenantID: tenantID, CompanyID: companyID, Roles: []string{"Sales Representative"}, CorrelationID: uuid.NewString(),
 	})
@@ -205,7 +205,7 @@ func TestPostgresConfirmedOrderKeepsPricingSnapshot(t *testing.T) {
 		t.Fatalf("confirmed order pricing snapshot changed: before=%+v after=%+v", before, after.Lines)
 	}
 
-	invoiceService := invoicingmodule.NewPostgresInvoicingService(unitOfWork, nil, nil)
+	invoiceService := invoicingmodule.NewPostgresInvoicingService(unitOfWork, nil, nil, nil, nil, nil)
 	invoice, err := invoiceService.CreateInvoice(authContext, &invoicingmodule.SalesInvoice{
 		ID: invoiceID, CustomerID: customerID, OrderID: order.ID, InvoiceNumber: uuid.NewString(), Currency: "USD",
 		Lines: []invoicingmodule.InvoiceLine{{OrderLineID: before.ID, Quantity: decimal.NewFromInt(1)}},

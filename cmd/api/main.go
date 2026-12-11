@@ -48,7 +48,7 @@ func main() {
 
 	// DB-backed RBAC: permissions are resolved from user_role_assignments/roles/
 	// role_permissions/permissions with a short TTL cache.
-	security.SetDefaultAuthorizerResolver(securitypostgres.NewCachedPermissionResolver(pool.Raw(), 30*time.Second))
+	authorizer := security.NewAuthorizerWithResolver(securitypostgres.NewCachedPermissionResolver(pool.Raw(), 30*time.Second))
 
 	httpServer := server.New(server.Config{
 		Addr:              cfg.Addr,
@@ -96,14 +96,16 @@ func main() {
 	if err := sales_reporting.RegisterProjectionHandlers(orderOutbox); err != nil {
 		log.Fatal(err)
 	}
-	orderService := orders.NewPostgresOrderService(pool, orderOutbox, orderAudit, customerReader, catalogReader, pricingReader, creditReader)
+	orderService := orders.NewPostgresOrderService(pool, orderOutbox, orderAudit, customerReader, catalogReader, pricingReader, creditReader, authorizer)
 	fulfillmentService := fulfillment.NewPostgresFulfillmentService(pool, orderOutbox, orderAudit, orderReader)
-	invoicingService := invoicing.NewPostgresInvoicingService(pool, orderOutbox, orderAudit, orderReader, customerReader, catalogReader, invoiceReader)
+	invoicingService := invoicing.NewPostgresInvoicingService(pool, orderOutbox, orderAudit, orderReader, customerReader, authorizer)
 	paymentService := payments.NewPostgresPaymentService(pool, orderOutbox, orderAudit, customerReader, invoiceReader)
 	returnsService := returns.NewPostgresReturnsService(pool, orderOutbox, orderAudit, invoiceReader, deliveryReader, orderReader)
 	reportingQueries := sales_reporting.ReportingQueries{DB: pool}
 
 	httpapi.RegisterRoutes(httpServer.HandleFunc, httpapi.RouteDependencies{
+		Authorizer:       authorizer,
+		UnitOfWork:       pool,
 		MetricsReader:    integration.NewMetricsReader(pool),
 		CustomerFacade:   customerFacade,
 		CatalogService:   catalogService,

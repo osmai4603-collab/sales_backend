@@ -78,7 +78,7 @@ func TestPostgresCreateAndPostInvoiceClosesRowsBetweenStatements(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("register invoice outbox handler: %v", err)
 	}
-	service := NewPostgresInvoicingService(unitOfWork, bus, nil)
+	service := NewPostgresInvoicingService(unitOfWork, bus, nil, nil, nil, nil)
 	creatorContext := security.WithContext(ctx, security.AuthContext{
 		UserID: creatorID, TenantID: tenantID, CompanyID: companyID, Roles: []string{"Sales Manager"}, CorrelationID: uuid.NewString(),
 	})

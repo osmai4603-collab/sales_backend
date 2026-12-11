@@ -18,14 +18,11 @@ type engine struct {
 	catalogReader catalog.CatalogReader
 }
 
-func NewEngine(uow db.UnitOfWork, readers ...any) application.Engine {
-	result := engine{uow: uow, calculator: domain.PricingCalculator{}, catalogReader: catalog.NewPostgresCatalogReader()}
-	for _, reader := range readers {
-		if typed, ok := reader.(catalog.CatalogReader); ok {
-			result.catalogReader = typed
-		}
+func NewEngine(uow db.UnitOfWork, catalogReader catalog.CatalogReader) application.Engine {
+	if catalogReader == nil {
+		catalogReader = catalog.NewPostgresCatalogReader()
 	}
-	return result
+	return engine{uow: uow, calculator: domain.PricingCalculator{}, catalogReader: catalogReader}
 }
 
 func (e engine) QuoteLines(ctx context.Context, req domain.PricingRequest) (domain.PricingBreakdown, error) {

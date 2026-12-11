@@ -47,27 +47,41 @@ type postgresOrderService struct {
 	catalogReader  catalog.CatalogReader
 	pricingReader  pricing.PricingReader
 	creditReader   credit.CreditReader
+	authorizer     security.Authorizer
 }
 
 const orderPriceListOrderBy = "(pl.customer_id=$5) DESC NULLS LAST,pl.priority,pl.valid_from DESC"
 
-func NewService(uow db.UnitOfWork, bus eventbus.EventBus, recorder audit.AuditRecorder, readers ...any) *postgresOrderService {
+func NewService(
+	uow db.UnitOfWork,
+	bus eventbus.EventBus,
+	recorder audit.AuditRecorder,
+	customerReader customers.CustomerReader,
+	catalogReader catalog.CatalogReader,
+	pricingReader pricing.PricingReader,
+	creditReader credit.CreditReader,
+	authorizer security.Authorizer,
+) *postgresOrderService {
+	if authorizer == nil {
+		authorizer = security.NewAuthorizer()
+	}
 	service := &postgresOrderService{uow: uow, bus: bus, audit: recorder}
-	service.customerReader = customers.NewPostgresCustomerReader()
-	service.catalogReader = catalog.NewPostgresCatalogReader()
-	service.pricingReader = pricing.NewPostgresPricingReader()
-	service.creditReader = credit.NewPostgresCreditReader()
-	for _, reader := range readers {
-		switch typed := reader.(type) {
-		case customers.CustomerReader:
-			service.customerReader = typed
-		case catalog.CatalogReader:
-			service.catalogReader = typed
-		case pricing.PricingReader:
-			service.pricingReader = typed
-		case credit.CreditReader:
-			service.creditReader = typed
-		}
+	service.authorizer = authorizer
+	service.customerReader = customerReader
+	if service.customerReader == nil {
+		service.customerReader = customers.NewPostgresCustomerReader()
+	}
+	service.catalogReader = catalogReader
+	if service.catalogReader == nil {
+		service.catalogReader = catalog.NewPostgresCatalogReader()
+	}
+	service.pricingReader = pricingReader
+	if service.pricingReader == nil {
+		service.pricingReader = pricing.NewPostgresPricingReader()
+	}
+	service.creditReader = creditReader
+	if service.creditReader == nil {
+		service.creditReader = credit.NewPostgresCreditReader()
 	}
 	return service
 }
@@ -433,10 +447,10 @@ func (s *postgresOrderService) ApproveOrder(ctx context.Context, id uuid.UUID, a
 	if !ok {
 		return nil, security.ErrUnauthorized
 	}
-	if err := security.NewAuthorizer().Authorize(ctx, "sales.approve"); err != nil {
+	if err := s.authorizer.Authorize(ctx, "sales.approve"); err != nil {
 		return nil, err
 	}
-	if err := security.NewAuthorizer().CheckSegregationOfDuties(ctx, "approve_discount", requester); err != nil && approvalType == "DISCOUNT" {
+	if err := s.authorizer.CheckSegregationOfDuties(ctx, "approve_discount", requester); err != nil && approvalType == "DISCOUNT" {
 		return nil, ErrSegregationOfDuties
 	}
 	var result *SalesOrder
@@ -524,6 +538,56 @@ func (s *postgresOrderService) CancelOrder(ctx context.Context, id uuid.UUID) (*
 		return nil, err
 	}
 	return result, nil
+}
+
+func (s *postgresOrderService) ListOrders(ctx context.Context, status string, page, pageSize int) ([]*SalesOrder, int, error) {
+	auth, ok := security.FromContext(ctx)
+	if !ok {
+		return nil, 0, security.ErrUnauthorized
+	}
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 || pageSize > 200 {
+		pageSize = 20
+	}
+	items := make([]*SalesOrder, 0)
+	var total int
+	offset := (page - 1) * pageSize
+	err := s.uow.WithinTx(ctx, func(tx db.Tx) error {
+		args := []any{auth.TenantID, auth.CompanyID}
+		where := "tenant_id=$1 AND company_id=$2"
+		if status != "" {
+			where += " AND order_status=$3"
+			args = append(args, status)
+		}
+		countRows, err := tx.Query(ctx, "SELECT count(*) FROM sales_orders WHERE "+where, args...)
+		if err != nil {
+			return err
+		}
+		if countRows.Next() {
+			if err := countRows.Scan(&total); err != nil {
+				countRows.Close()
+				return err
+			}
+		}
+		countRows.Close()
+		listArgs := append(append([]any(nil), args...), pageSize, offset)
+		rows, err := tx.Query(ctx, `SELECT id,tenant_id,company_id,customer_id,coalesce(order_number,''),coalesce(currency,''),order_status,fulfillment_status,invoicing_status,payment_status,subtotal,discount_total,tax_total,total FROM sales_orders WHERE `+where+` ORDER BY created_at DESC,id LIMIT $`+fmt.Sprint(len(args)+1)+` OFFSET $`+fmt.Sprint(len(args)+2), listArgs...)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			o := &SalesOrder{}
+			if err := rows.Scan(&o.ID, &o.TenantID, &o.CompanyID, &o.CustomerID, &o.OrderNumber, &o.Currency, &o.OrderStatus, &o.FulfillmentStatus, &o.InvoicingStatus, &o.PaymentStatus, &o.Subtotal, &o.DiscountTotal, &o.TaxTotal, &o.Total); err != nil {
+				return err
+			}
+			items = append(items, o)
+		}
+		return rows.Err()
+	})
+	return items, total, err
 }
 
 func (s *postgresOrderService) GetOrderSnapshot(ctx context.Context, id uuid.UUID) (*SalesOrder, error) {

@@ -12,7 +12,7 @@ func TestInvoicingWritesRequireAuthorization(t *testing.T) {
 		UserID: uuid.New(), TenantID: uuid.New(), CompanyID: uuid.New(),
 		Roles: []string{"Sales Auditor"},
 	})
-	service := NewService(nil, nil, nil)
+	service := NewService(nil, nil, nil, nil, nil, security.NewAuthorizer())
 
 	tests := []struct {
 		name string

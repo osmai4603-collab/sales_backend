@@ -1,10 +1,10 @@
 # التحليل الهندسي التفصيلي لوحدات `sales_backend` (Modular Monolith + Selective DDD)
 
-> [!IMPORTANT]
-> **حالة الوثيقة: تصميم مستهدف، وليست تصريحًا بإكمال التنفيذ.**
+> [!NOTE]
+> **حالة الوثيقة: مواءمة توثيقية متحققة جزئيًا.**
 >
-> تصف الأقسام التالية المعمارية المراد بناؤها والضوابط المستهدفة، وليست كلها قابلة للتحقق من الكود الحالي.
-> يرجى استخدام [تقرير تدقيق المعمارية ARCH-010](ARCHITECTURE_AUDIT_REPORT.md#arch-010--انحراف-حاد-بين-التوثيق-المعماري-والتنفيذ-الفعلي-documentation-to-code-drift) كمرجع لحالة التنفيذ والفجوات المفتوحة.
+> هذا الجدول يعكس اختبارات المعمارية والتقسيم الفعلي لحزم Go.
+> تقرير التدقيق القديم محفوظ كسجل تاريخي؛ راجع سجل حالة التنفيذ في [تقرير التدقيق المعماري المستقل](ARCHITECTURE_AUDIT_REPORT.md).
 
 > **الوثائق المرجعية المرتبطة:**  
 >
@@ -20,24 +20,24 @@
 
 | الوحدة | الحالة الفعلية الراهنة | ما هو موجود فعليًا | الفجوة الأساسية |
 | :--- | :--- | :--- | :--- |
-| `customers` | `جزئي / Postgres` | واجهة عامة ومحولتـا ذاكرة وPostgres مع نطاق المستأجر | تبقى اتفاقيات الوحدة واختبارات الحدود بحاجة إلى اتساق كامل |
-| `catalog` | `جزئي / Postgres` | واجهة عامة ونفذ Postgres للمنتجات والوحدات | الحزم الداخلية المستهدفة غير مكتملة في كل السطح |
-| `pricing` | `غير مكتمل` | Domain وجذر الوحدة واختبارات بعض القواعد | لا يوجد محول Postgres مكتمل أو طبقة application قابلة للاستخدام |
-| `credit` | `جزئي / في الذاكرة أو Domain` | Domain واستخدامات/اختبارات التعرض | لا يوجد Postgres مكتمل واعتماديات وضبط حدود إضافية |
-| `quotations` | `غير مكتمل` | Domain والأساس العام واختبارات | طبقة application/adapters الحقيقية غير مكتملة |
-| `orders` | `مكتمل نسبيًا / Postgres` | Domain وApplication وPostgres واختبارات | يجب التحقق من العزل، ملكية SQL، والضوابط الآلية |
-| `fulfillment` | `مكتمل نسبيًا / Postgres` | Domain وApplication وPostgres واختبارات | التحقق من عدم تعدي SQL وتحديث جداول الوحدات الأخرى |
-| `invoicing` | `مكتمل نسبيًا / Postgres` | Domain وApplication وPostgres واختبارات | مراجعة ملكية البيانات والتداخلات المحاسبية |
-| `payments` | `مكتمل نسبيًا / Postgres` | Domain وApplication وPostgres واختبارات | مراجعة ملكية SQL والاتساق بين المعاملات |
-| `returns` | `مكتمل نسبيًا / Postgres` | Domain وApplication وPostgres واختبارات | مراجعة حدود الوحدة وتوافق الإرجاعات مع الفوترة |
-| `integration` | `جزئي` | ACL ومصالحة عاملية، ولكن حزم Outbox/Client غير مكتملة جزئيًا | إكمال Outbox، HTTP Client، والعقود الخارجية |
-| `sales_reporting` | `جزئي / Postgres` | استعلامات إسقاط وتقارير فعلية في الجذر | الحزم الداخلية للتوقعات والاستعلامات ما زالت نموذجية أو غير مكتملة |
-| `security` | `جزئي / RBAC في الذاكرة` | JWT وRBAC وSoD وWebhook وعزل النطاق في السياق | لا يُعتمد كقائمة صلاحيات PostgreSQL أو نظام بيانات كامل |
+| `customers` | `جزئي / Postgres` | واجهة عامة ومحول Postgres ضمن `internal/adapters/postgres` وعزل المستأجر | الحزم الداخلية contracts/adapters موجودة؛ اتساق اتفاقيات الوحدة واختبارات الحدود يحتاج إكمال |
+| `catalog` | `جزئي / Postgres` | واجهة عامة ومحول Postgres للمنتجات والوحدات | الحزم الداخلية contracts/adapters موجودة؛ لا يتضمن كل التصميم المستهدف domain/application منفصلين |
+| `pricing` | `جزئي / Domain + تطبيقات` | Domain وapplication وcontracts وadapters/Postgres في الحزم الداخلية | اكتمال محول التخزين وسطح التنفيذ يحتاج دليل اختبارات وتكامل إضافي |
+| `credit` | `جزئي / Domain + Postgres` | Domain وapplication وcontracts وadapters/Postgres واختبارات Domain | الاعتماديات وضبط الحدود وسطح التكامل يحتاج تحققًا إضافيًا |
+| `quotations` | `جزئي / Domain + Postgres` | Domain وapplication وcontracts وadapters/Postgres | اكتمال قواعد التحويل والتكامل يحتاج أدلة اختبارات وتشغيلية |
+| `orders` | `Verified معمارياً / Postgres` | Domain وApplication وadapters/Postgres واختبارات | اجتياز اختبارات حدود الوحدة وملكية SQL؛ لا يُستنتج اكتمال الحكم التجاري من بوابة المعمارية وحدها |
+| `fulfillment` | `Verified معمارياً / Postgres` | Domain وApplication وadapters/Postgres واختبارات | اجتياز اختبارات حدود الوحدة وملكية SQL؛ لا توجد تبعية تجارية مباشرة إلى `integration` |
+| `invoicing` | `Verified معمارياً / Postgres` | Domain وApplication وadapters/Postgres واختبارات | اجتياز اختبارات حدود الوحدة وملكية SQL؛ التحقق التجاري مرتبط باختبارات الوحدة والتكامل |
+| `payments` | `Verified معمارياً / Postgres` | Domain وApplication وadapters/Postgres واختبارات | اجتياز اختبارات حدود الوحدة وملكية SQL؛ الواجهات التجارية تتطلب تحققًا مستقلًا |
+| `returns` | `Verified معمارياً / Postgres` | Domain وApplication وadapters/Postgres واختبارات | اجتياز اختبارات حدود الوحدة وملكية SQL؛ توافق دورة الإرجاع والفوترة موثق في ملف الوحدة |
+| `integration` | `جزئي / Operational` | ACL وOutbox وHTTP Client وreconciler واختبارات | اكتمال عقود الحوض الخارجي والتشغيلية يحتاج تحقق تكامل كامل |
+| `sales_reporting` | `جزئي / Postgres` | جذر الوحدة واستعلامات إسقاط وتقارير Postgres؛ حزم projections وqueries موجودة | حزم القراءة والتوقعات تحتاج تكاملًا واختبارات قبول أوضح |
+| `security` | `جزئي / RBAC + Postgres` | JWT وRBAC وSoD وWebhook وعزل النطاق وحزمة Postgres | اعتماد الصلاحيات بالكامل كبيانات PostgreSQL واختبارات التهيئة يحتاجان توثيقًا تشغيليًا |
 | `audit` | `جزئي / Postgres` | مسجل Postgres وواجهات عامة واختبارات | إكمال تكامل كل الوحدات وسجل append-only آمن تشغيليًا |
 
 حالات التقييم المستخدمة أعلاه:
 
-- **مكتمل نسبيًا:** يوجد تنفيذ تشغيلي واختبارات، ولكن لا يعني اجتياز جميع ضوابط المعمارية التسعة.
+- **Verified معمارياً:** اجتازت الحزمة اختبارات حدود الوحدة وملكية SQL؛ لا يعني ذلك اكتمال كل قاعدة عمل أو تكامل خارجي.
 - **جزئي:** واجهات أو كود تشغيلي موجود، لكن الحزم أو الطبقات أو التخزين المطلوب غير مكتمل.
 - **غير مكتمل:** التنفيذ لا يحقق جوهر الوحدة أو يقتصر على Domain/doc packages.
 

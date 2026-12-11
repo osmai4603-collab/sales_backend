@@ -50,8 +50,7 @@ func TestConcurrentIdempotencyAndInvoiceAllocation(t *testing.T) {
 		wg.Add(1)
 		go func(p *Payment) {
 			defer wg.Done()
-			_, err := service.AllocatePayment(context.Background(), p.ID, uuid.New(), invoiceID, customerID, companyID,
-				"USD", "COMMERCIAL_POSTED", decimal.NewFromInt(10), decimal.NewFromInt(7))
+			_, err := service.AllocatePayment(context.Background(), p.ID, uuid.New(), invoiceID, decimal.NewFromInt(7))
 			if err == nil {
 				allocations.Add(1)
 			}

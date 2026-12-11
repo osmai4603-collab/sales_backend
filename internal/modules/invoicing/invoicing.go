@@ -13,6 +13,7 @@ import (
 	invoicingcontracts "github.com/osmai4603-collab/sales_backend/internal/modules/invoicing/internal/contracts"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/invoicing/internal/domain"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/orders"
+	"github.com/osmai4603-collab/sales_backend/internal/modules/security"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/db"
 	"github.com/osmai4603-collab/sales_backend/internal/platform/eventbus"
 	"github.com/shopspring/decimal"
@@ -42,11 +43,13 @@ type InvoicingService interface {
 	IssueCreditNote(ctx context.Context, note *CreditNote, original *SalesInvoice) (*CreditNote, error)
 	IssueDebitNote(ctx context.Context, note *DebitNote) (*DebitNote, error)
 	GetInvoiceSummary(ctx context.Context, id uuid.UUID) (*SalesInvoice, error)
+	ListInvoices(ctx context.Context, status string, page, pageSize int) ([]*SalesInvoice, int, error)
 }
 
 type InvoiceSnapshot = invoicingcontracts.InvoiceSnapshot
 type CreditNoteSnapshot = invoicingcontracts.CreditNoteSnapshot
 type InvoiceReader = invoicingcontracts.InvoiceReader
+
 type invoicingService struct {
 	mu       sync.RWMutex
 	invoices map[uuid.UUID]*SalesInvoice
@@ -62,8 +65,15 @@ func NewInvoicingServiceWithRepository(repo invoicingapplication.InvoiceReposito
 	return &invoicingService{invoices: make(map[uuid.UUID]*SalesInvoice), credits: make(map[uuid.UUID]*CreditNote), debits: make(map[uuid.UUID]*DebitNote), repo: repo}
 }
 
-func NewPostgresInvoicingService(uow db.UnitOfWork, bus eventbus.EventBus, recorder audit.AuditRecorder, readers ...any) InvoicingService {
-	return postgresadapter.NewService(uow, bus, recorder, readers...)
+func NewPostgresInvoicingService(
+	uow db.UnitOfWork,
+	bus eventbus.EventBus,
+	recorder audit.AuditRecorder,
+	orderReader orders.OrderReader,
+	customerReader customers.CustomerReader,
+	authorizer security.Authorizer,
+) InvoicingService {
+	return postgresadapter.NewService(uow, bus, recorder, orderReader, customerReader, authorizer)
 }
 
 func NewPostgresInvoiceReader() InvoiceReader { return postgresadapter.NewInvoiceReader() }
@@ -178,6 +188,32 @@ func (s *invoicingService) IssueDebitNote(_ context.Context, note *DebitNote) (*
 	s.debits[note.ID] = note
 	s.mu.Unlock()
 	return note, nil
+}
+func (s *invoicingService) ListInvoices(_ context.Context, status string, page, pageSize int) ([]*SalesInvoice, int, error) {
+	items := make([]*SalesInvoice, 0)
+	for _, invoice := range s.invoices {
+		if status != "" && invoice.CommercialStatus != status {
+			continue
+		}
+		copy := *invoice
+		items = append(items, &copy)
+	}
+	total := len(items)
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 || pageSize > 200 {
+		pageSize = 20
+	}
+	start := (page - 1) * pageSize
+	if start >= total {
+		return items[:0], total, nil
+	}
+	end := start + pageSize
+	if end > total {
+		end = total
+	}
+	return items[start:end], total, nil
 }
 func (s *invoicingService) GetInvoiceSummary(_ context.Context, id uuid.UUID) (*SalesInvoice, error) {
 	s.mu.RLock()

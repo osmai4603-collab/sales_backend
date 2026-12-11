@@ -16,9 +16,13 @@ type JWTOptions struct {
 	Audience string
 }
 
-func Authorization(permission string, next http.Handler) http.Handler {
+func Authorization(authorizer security.Authorizer, permission string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		err := security.NewAuthorizer().Authorize(r.Context(), permission)
+		if authorizer == nil {
+			http.Error(w, "authorization unavailable", http.StatusInternalServerError)
+			return
+		}
+		err := authorizer.Authorize(r.Context(), permission)
 		switch {
 		case errors.Is(err, security.ErrUnauthorized):
 			http.Error(w, security.ErrUnauthorized.Error(), http.StatusUnauthorized)

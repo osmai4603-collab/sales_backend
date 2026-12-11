@@ -37,6 +37,7 @@ type postgresInvoicingService struct {
 	audit          audit.AuditRecorder
 	orderReader    orders.OrderReader
 	customerReader customers.CustomerReader
+	authorizer     security.Authorizer
 }
 
 type orderLineSnapshot struct {
@@ -44,21 +45,27 @@ type orderLineSnapshot struct {
 	ordered, delivered, invoiced, price, discountPct, taxRate decimal.Decimal
 }
 
-func NewService(uow db.UnitOfWork, bus eventbus.EventBus, recorder audit.AuditRecorder, readers ...any) *postgresInvoicingService {
-	service := &postgresInvoicingService{
+func NewService(
+	uow db.UnitOfWork,
+	bus eventbus.EventBus,
+	recorder audit.AuditRecorder,
+	orderReader orders.OrderReader,
+	customerReader customers.CustomerReader,
+	authorizer security.Authorizer,
+) *postgresInvoicingService {
+	if authorizer == nil {
+		authorizer = security.NewAuthorizer()
+	}
+	if customerReader == nil {
+		customerReader = customers.NewPostgresCustomerReader()
+	}
+	if orderReader == nil {
+		orderReader = orders.NewPostgresOrderReader(customerReader, nil)
+	}
+	return &postgresInvoicingService{
 		uow: uow, bus: bus, audit: recorder,
-		customerReader: customers.NewPostgresCustomerReader(),
+		orderReader: orderReader, customerReader: customerReader, authorizer: authorizer,
 	}
-	service.orderReader = orders.NewPostgresOrderReader(service.customerReader)
-	for _, reader := range readers {
-		switch typed := reader.(type) {
-		case orders.OrderReader:
-			service.orderReader = typed
-		case customers.CustomerReader:
-			service.customerReader = typed
-		}
-	}
-	return service
 }
 
 func cloneInvoice(i *SalesInvoice) *SalesInvoice {
@@ -132,7 +139,7 @@ func (s *postgresInvoicingService) CreateInvoice(ctx context.Context, invoice *S
 	if !ok {
 		return nil, security.ErrUnauthorized
 	}
-	if err := security.NewAuthorizer().Authorize(ctx, "sales.create"); err != nil {
+	if err := s.authorizer.Authorize(ctx, "sales.create"); err != nil {
 		return nil, err
 	}
 	if invoice == nil {
@@ -261,7 +268,7 @@ func (s *postgresInvoicingService) ApproveAndPostInvoice(ctx context.Context, id
 	if !ok {
 		return nil, security.ErrUnauthorized
 	}
-	if err := security.NewAuthorizer().Authorize(ctx, "sales.approve"); err != nil {
+	if err := s.authorizer.Authorize(ctx, "sales.approve"); err != nil {
 		return nil, err
 	}
 	var result *SalesInvoice
@@ -288,7 +295,7 @@ func (s *postgresInvoicingService) ApproveAndPostInvoice(ctx context.Context, id
 			return err
 		}
 		rows.Close()
-		if err := security.NewAuthorizer().CheckSegregationOfDuties(ctx, "approve_invoice", i.CreatedBy); err != nil {
+		if err := s.authorizer.CheckSegregationOfDuties(ctx, "approve_invoice", i.CreatedBy); err != nil {
 			return ErrSegregationOfDuties
 		}
 		before := i.CommercialStatus
@@ -362,7 +369,7 @@ func (s *postgresInvoicingService) IssueCreditNote(ctx context.Context, note *Cr
 	if !ok {
 		return nil, security.ErrUnauthorized
 	}
-	if err := security.NewAuthorizer().Authorize(ctx, "sales.modify"); err != nil {
+	if err := s.authorizer.Authorize(ctx, "sales.modify"); err != nil {
 		return nil, err
 	}
 	if note == nil {
@@ -464,7 +471,7 @@ func (s *postgresInvoicingService) IssueDebitNote(ctx context.Context, note *Deb
 	if !ok {
 		return nil, security.ErrUnauthorized
 	}
-	if err := security.NewAuthorizer().Authorize(ctx, "sales.modify"); err != nil {
+	if err := s.authorizer.Authorize(ctx, "sales.modify"); err != nil {
 		return nil, err
 	}
 	if note == nil || note.OriginalInvoiceID == uuid.Nil || note.Total.LessThanOrEqual(decimal.Zero) {
@@ -539,6 +546,55 @@ func (s *postgresInvoicingService) IssueDebitNote(ctx context.Context, note *Deb
 	}
 	note.CommercialStatus = "COMMERCIAL_POSTED"
 	return note, nil
+}
+func (s *postgresInvoicingService) ListInvoices(ctx context.Context, status string, page, pageSize int) ([]*SalesInvoice, int, error) {
+	auth, ok := security.FromContext(ctx)
+	if !ok {
+		return nil, 0, security.ErrUnauthorized
+	}
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 || pageSize > 200 {
+		pageSize = 20
+	}
+	items := make([]*SalesInvoice, 0)
+	var total int
+	offset := (page - 1) * pageSize
+	err := s.uow.WithinTx(ctx, func(tx db.Tx) error {
+		where := "tenant_id=$1 AND company_id=$2"
+		args := []any{auth.TenantID, auth.CompanyID}
+		if status != "" {
+			where += " AND commercial_status=$3"
+			args = append(args, status)
+		}
+		countRows, err := tx.Query(ctx, "SELECT count(*) FROM sales_invoices WHERE "+where, args...)
+		if err != nil {
+			return err
+		}
+		if countRows.Next() {
+			if err := countRows.Scan(&total); err != nil {
+				countRows.Close()
+				return err
+			}
+		}
+		countRows.Close()
+		listArgs := append(append([]any(nil), args...), pageSize, offset)
+		rows, err := tx.Query(ctx, `SELECT id,tenant_id,company_id,customer_id,order_id,invoice_number,currency,commercial_status,accounting_status,subtotal,discount_total,tax_total,total,coalesce(created_by,'00000000-0000-0000-0000-000000000000'::uuid) FROM sales_invoices WHERE `+where+` ORDER BY created_at DESC,id LIMIT $`+fmt.Sprint(len(args)+1)+` OFFSET $`+fmt.Sprint(len(args)+2), listArgs...)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			i := &SalesInvoice{}
+			if err := rows.Scan(&i.ID, &i.TenantID, &i.CompanyID, &i.CustomerID, &i.OrderID, &i.InvoiceNumber, &i.Currency, &i.CommercialStatus, &i.AccountingStatus, &i.Subtotal, &i.DiscountTotal, &i.TaxTotal, &i.Total, &i.CreatedBy); err != nil {
+				return err
+			}
+			items = append(items, i)
+		}
+		return rows.Err()
+	})
+	return items, total, err
 }
 func (s *postgresInvoicingService) GetInvoiceSummary(ctx context.Context, id uuid.UUID) (*SalesInvoice, error) {
 	auth, ok := security.FromContext(ctx)

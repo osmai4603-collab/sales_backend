@@ -18,18 +18,16 @@ type postgresOrderReader struct {
 	catalogReader  catalog.CatalogReader
 }
 
-func NewOrderReader(readers ...any) *postgresOrderReader {
+func NewOrderReader(customerReader customers.CustomerReader, catalogReader catalog.CatalogReader) *postgresOrderReader {
 	reader := &postgresOrderReader{
-		customerReader: customers.NewPostgresCustomerReader(),
-		catalogReader:  catalog.NewPostgresCatalogReader(),
+		customerReader: customerReader,
+		catalogReader:  catalogReader,
 	}
-	for _, dependency := range readers {
-		switch typed := dependency.(type) {
-		case customers.CustomerReader:
-			reader.customerReader = typed
-		case catalog.CatalogReader:
-			reader.catalogReader = typed
-		}
+	if reader.customerReader == nil {
+		reader.customerReader = customers.NewPostgresCustomerReader()
+	}
+	if reader.catalogReader == nil {
+		reader.catalogReader = catalog.NewPostgresCatalogReader()
 	}
 	return reader
 }
