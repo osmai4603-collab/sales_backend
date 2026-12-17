@@ -2,9 +2,11 @@ package httpapi
 
 import (
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -26,8 +28,12 @@ import (
 	"github.com/shopspring/decimal"
 )
 
+type TokenIssuer func(user security.AuthenticatedUser) (token string, expiresIn int64, err error)
+
 type RouteDependencies struct {
 	Authorizer       security.Authorizer
+	AuthService      security.AuthService
+	IssueToken       TokenIssuer
 	UnitOfWork       db.UnitOfWork
 	MetricsReader    integration.MetricsReader
 	CustomerFacade   customers.CustomerFacade
@@ -67,6 +73,46 @@ func RegisterRoutes(
 	paymentService := dependencies.Payments
 	returnsService := dependencies.Returns
 	reportingQueries := dependencies.Reporting
+
+	register("POST /api/v1/auth/login", func(w http.ResponseWriter, r *http.Request) {
+		if dependencies.AuthService == nil || dependencies.IssueToken == nil {
+			WriteClientError(w, r, http.StatusInternalServerError, "internal_error", "authentication unavailable")
+			return
+		}
+		var input struct {
+			Username string `json:"username"`
+			Password string `json:"password"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+			WriteClientError(w, r, http.StatusBadRequest, "bad_request", "invalid request body")
+			return
+		}
+		input.Username = strings.TrimSpace(input.Username)
+		if input.Username == "" || input.Password == "" {
+			WriteClientError(w, r, http.StatusBadRequest, "bad_request", "username and password are required")
+			return
+		}
+		user, err := dependencies.AuthService.Authenticate(r.Context(), input.Username, input.Password)
+		if err != nil {
+			if errors.Is(err, security.ErrUnauthorized) {
+				WriteClientError(w, r, http.StatusUnauthorized, "unauthorized", "invalid username or password")
+				return
+			}
+			WriteError(w, r, err, http.StatusInternalServerError)
+			return
+		}
+		token, expiresIn, err := dependencies.IssueToken(user)
+		if err != nil {
+			WriteError(w, r, err, http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"access_token": token,
+			"token_type":   "Bearer",
+			"expires_in":   expiresIn,
+			"user":         user,
+		})
+	})
 
 	registerAPIHandler("GET /metrics", "integration.read", func(w http.ResponseWriter, r *http.Request) {
 		var metrics observability.Metrics

@@ -318,6 +318,7 @@ var tableOwners = map[string]string{
 	"permissions":                "security",
 	"role_permissions":           "security",
 	"user_role_assignments":      "security",
+	"auth_users":                 "security",
 	"audit_logs":                 "audit",
 	"document_state_transitions": "audit",
 	"integration_outbox":         "integration",

@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	securityauth "github.com/osmai4603-collab/sales_backend/internal/modules/security/internal/auth"
+	"github.com/osmai4603-collab/sales_backend/internal/modules/security/internal/password"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/security/internal/rbac"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/security/internal/sod"
 	"github.com/osmai4603-collab/sales_backend/internal/modules/security/internal/webhook"
@@ -169,4 +170,25 @@ func VerifyWebhookSignature(payload, signature []byte, secret []byte) bool {
 // policy decisions that need to distinguish read access.
 func IsReadPermission(permission string) bool {
 	return rbac.IsReadPermission(permission)
+}
+
+type AuthenticatedUser struct {
+	ID        uuid.UUID `json:"id"`
+	TenantID  uuid.UUID `json:"tenant_id"`
+	CompanyID uuid.UUID `json:"company_id"`
+	BranchID  uuid.UUID `json:"branch_id,omitempty"`
+	Username  string    `json:"username"`
+	Roles     []string  `json:"roles"`
+}
+
+type AuthService interface {
+	Authenticate(ctx context.Context, username, plaintextPassword string) (AuthenticatedUser, error)
+}
+
+func HashPassword(plaintext string) (string, error) {
+	return password.Hash(plaintext)
+}
+
+func VerifyPassword(plaintext, encodedHash string) bool {
+	return password.Verify(plaintext, encodedHash)
 }

@@ -1,4 +1,4 @@
-.PHONY: build run test vet tidy phase6 phase6-sandbox sandbox-up sandbox-down sandbox-restart sandbox-logs sandbox-status sandbox-health sandbox-migrate sandbox-reconcile sandbox-dlq-replay help
+.PHONY: build run test vet tidy phase6 phase6-sandbox sandbox-up sandbox-down sandbox-restart sandbox-logs sandbox-status sandbox-health sandbox-migrate sandbox-reconcile sandbox-dlq-replay sandbox-bootstrap-admin help
 
 COMPOSE=docker compose -f docker-compose.phase6.yml
 
@@ -17,8 +17,9 @@ help:
 		'sandbox-status       - show application sandbox status' \
 		'sandbox-health       - check API health, readiness, and metrics' \
 		'sandbox-migrate      - apply migrations in the sandbox' \
-		'sandbox-reconcile    - replay reconciliation-required events' \
-		'sandbox-dlq-replay   - replay DLQ events'
+		'sandbox-reconcile       - replay reconciliation-required events' \
+		'sandbox-dlq-replay      - replay DLQ events' \
+		'sandbox-bootstrap-admin - seed roles and assign System Administrator in sandbox'
 
 build:
 	go build ./cmd/...
@@ -73,3 +74,6 @@ sandbox-reconcile:
 
 sandbox-dlq-replay:
 	$(COMPOSE) run --rm -e DATABASE_URL=postgres://postgres:postgres@postgres:5432/sales_backend_test?sslmode=disable migrate ./admin dlq-replay
+
+sandbox-bootstrap-admin:
+	$(COMPOSE) run --rm -e DATABASE_URL=postgres://postgres:postgres@postgres:5432/sales_backend_test?sslmode=disable migrate ./admin bootstrap-admin --tenant $${TENANT_ID:-11111111-1111-1111-1111-111111111111} --company $${COMPANY_ID:-22222222-2222-2222-2222-222222222222} --user $${USER_ID:-33333333-3333-3333-3333-333333333333} --username $${ADMIN_USERNAME:-admin} --password $${ADMIN_PASSWORD:-admin123}

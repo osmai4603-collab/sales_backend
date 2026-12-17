@@ -209,6 +209,50 @@ components:
           schema: {$ref: '#/components/schemas/Error'}
 
 paths:
+  /api/v1/auth/login:
+    post:
+      tags: [auth]
+      summary: Authenticate a user and issue a JWT
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: {type: string}
+                password: {type: string, format: password}
+      responses:
+        '200':
+          description: Authenticated
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [access_token, token_type, expires_in, user]
+                properties:
+                  access_token: {type: string}
+                  token_type: {type: string, example: Bearer}
+                  expires_in: {type: integer, description: Token lifetime in seconds}
+                  user:
+                    type: object
+                    required: [id, tenant_id, company_id, username, roles]
+                    properties:
+                      id: {$ref: '#/components/schemas/UUID'}
+                      tenant_id: {$ref: '#/components/schemas/UUID'}
+                      company_id: {$ref: '#/components/schemas/UUID'}
+                      branch_id: {$ref: '#/components/schemas/UUID'}
+                      username: {type: string}
+                      roles: {type: array, items: {type: string}}
+        '400': {$ref: '#/components/responses/400'}
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        default: {$ref: '#/components/responses/DomainError'}
   /api/v1/customers:
     get:
       tags: [customers]

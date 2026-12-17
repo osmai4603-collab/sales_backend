@@ -13,6 +13,7 @@ type Config struct {
 	JWTSecret         string
 	JWTIssuer         string
 	JWTAudience       string
+	JWTTTL            time.Duration
 	WebhookSecret     string
 	DrainDelay        time.Duration
 	ShutdownTimeout   time.Duration
@@ -30,6 +31,7 @@ func Load() (Config, error) {
 		JWTSecret:         envOr("JWT_SECRET", ""),
 		JWTIssuer:         envOr("JWT_ISSUER", ""),
 		JWTAudience:       envOr("JWT_AUDIENCE", ""),
+		JWTTTL:            durationOr("JWT_TTL", 24*time.Hour),
 		WebhookSecret:     envOr("WEBHOOK_SECRET", ""),
 		DrainDelay:        durationOr("SERVER_DRAIN_DELAY", 5*time.Second),
 		ShutdownTimeout:   durationOr("SERVER_SHUTDOWN_TIMEOUT", 30*time.Second),

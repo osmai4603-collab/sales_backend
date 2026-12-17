@@ -82,9 +82,14 @@ func TestAPIWriteRoutesRejectUnauthorizedRoles(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	unprotectedRoute := regexp.MustCompile(`register\("(GET|POST|PATCH|PUT|DELETE) /api/v1/`)
-	if match := unprotectedRoute.Find(source); match != nil {
-		t.Fatalf("API route bypasses authorization registrar: %s", match)
+	unprotectedRoute := regexp.MustCompile(`register\("(GET|POST|PATCH|PUT|DELETE) (/api/v1/[^"]+)"`)
+	for _, match := range unprotectedRoute.FindAllSubmatch(source, -1) {
+		path := string(match[2])
+		// Public authentication endpoint; intentionally unauthenticated.
+		if path == "/api/v1/auth/login" {
+			continue
+		}
+		t.Fatalf("API route bypasses authorization registrar: %s", match[0])
 	}
 	routeRegistration := regexp.MustCompile(`registerAPIHandler\("(GET|POST|PATCH|PUT|DELETE) (/api/v1/[^"]+)",\s*"([^"]+)"`)
 	routes := routeRegistration.FindAllSubmatch(source, -1)

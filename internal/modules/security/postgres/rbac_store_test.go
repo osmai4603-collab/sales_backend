@@ -2,6 +2,7 @@ package postgres_test
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -70,5 +71,55 @@ func TestPostgresRBACPermissionsEnforcedByAuthorizationMiddleware(t *testing.T) 
 
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("DB-backed permission union should pass, got status %d", rec.Code)
+	}
+}
+
+type recordingExecQueryer struct {
+	queries      []string
+	rowsAffected int64
+}
+
+func (q *recordingExecQueryer) Query(context.Context, string, ...any) (pgx.Rows, error) {
+	return &fakeRows{}, nil
+}
+
+func (q *recordingExecQueryer) Exec(_ context.Context, sql string, _ ...any) (pgconn.CommandTag, error) {
+	q.queries = append(q.queries, sql)
+	return pgconn.NewCommandTag(fmt.Sprintf("INSERT 0 %d", q.rowsAffected)), nil
+}
+
+func TestBootstrapAdminValidationAndIdempotency(t *testing.T) {
+	ctx := context.Background()
+	tenantID, companyID, userID := uuid.New(), uuid.New(), uuid.New()
+
+	if _, err := securitypostgres.BootstrapAdmin(ctx, nil, tenantID, companyID, userID, "admin", "hash"); err == nil {
+		t.Fatal("expected error when queryer is nil")
+	}
+	if _, err := securitypostgres.BootstrapAdmin(ctx, &recordingExecQueryer{}, uuid.Nil, companyID, userID, "admin", "hash"); err == nil {
+		t.Fatal("expected error when tenant_id is nil")
+	}
+	if _, err := securitypostgres.BootstrapAdmin(ctx, &recordingExecQueryer{}, tenantID, companyID, userID, "", "hash"); err == nil {
+		t.Fatal("expected error when username is empty")
+	}
+
+	recorder := &recordingExecQueryer{rowsAffected: 1}
+	created, err := securitypostgres.BootstrapAdmin(ctx, recorder, tenantID, companyID, userID, "admin", "hash")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !created {
+		t.Fatal("expected created=true when 1 row affected")
+	}
+	if len(recorder.queries) != 3 {
+		t.Fatalf("expected 3 SQL statements (seed + upsert user + assign role), got %d", len(recorder.queries))
+	}
+
+	recorder.rowsAffected = 0
+	created, err = securitypostgres.BootstrapAdmin(ctx, recorder, tenantID, companyID, userID, "admin", "hash")
+	if err != nil {
+		t.Fatalf("unexpected error on idempotent re-run: %v", err)
+	}
+	if created {
+		t.Fatal("expected created=false when assignment already exists")
 	}
 }

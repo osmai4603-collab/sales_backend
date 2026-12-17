@@ -145,3 +145,81 @@ func cloneBoolMap(src map[string]bool) map[string]bool {
 	}
 	return out
 }
+
+type txBeginner interface {
+	Begin(ctx context.Context) (pgx.Tx, error)
+}
+
+// BootstrapAdmin seeds the standard RBAC roles for the given tenant/company,
+// upserts an auth_users record for the admin, and idempotently assigns the
+// "System Administrator" role to userID. It returns true when a new role
+// assignment row was inserted and false when it already existed.
+func BootstrapAdmin(ctx context.Context, q Queryer, tenantID, companyID, userID uuid.UUID, username, passwordHash string) (bool, error) {
+	if q == nil {
+		return false, fmt.Errorf("database queryer is required")
+	}
+	if tenantID == uuid.Nil || companyID == uuid.Nil || userID == uuid.Nil {
+		return false, fmt.Errorf("tenant_id, company_id, and user_id must be non-nil UUIDs")
+	}
+	username = strings.TrimSpace(username)
+	if username == "" || strings.TrimSpace(passwordHash) == "" {
+		return false, fmt.Errorf("username and password hash are required")
+	}
+
+	execQ := q
+	var tx pgx.Tx
+	if b, ok := q.(txBeginner); ok {
+		var err error
+		tx, err = b.Begin(ctx)
+		if err != nil {
+			return false, fmt.Errorf("begin bootstrap transaction: %w", err)
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		execQ = tx
+	}
+
+	if _, err := execQ.Exec(ctx, `SELECT seed_standard_security_roles($1, $2)`, tenantID, companyID); err != nil {
+		return false, fmt.Errorf("seed standard security roles: %w", err)
+	}
+
+	const upsertUser = `
+INSERT INTO auth_users (id, tenant_id, company_id, username, password_hash, is_active)
+VALUES ($1, $2, $3, $4, $5, true)
+ON CONFLICT (id) DO UPDATE
+SET tenant_id = EXCLUDED.tenant_id,
+    company_id = EXCLUDED.company_id,
+    username = EXCLUDED.username,
+    password_hash = EXCLUDED.password_hash,
+    is_active = true,
+    updated_at = now()`
+	if _, err := execQ.Exec(ctx, upsertUser, userID, tenantID, companyID, username, passwordHash); err != nil {
+		return false, fmt.Errorf("upsert auth user: %w", err)
+	}
+
+	const assignQuery = `
+INSERT INTO user_role_assignments (tenant_id, company_id, branch_id, user_id, role_id)
+SELECT $1, $2, NULL, $3, r.id
+FROM roles r
+WHERE r.tenant_id = $1
+  AND r.company_id = $2
+  AND r.code = 'System Administrator'
+  AND NOT EXISTS (
+    SELECT 1
+    FROM user_role_assignments ura
+    WHERE ura.tenant_id = $1
+      AND ura.company_id = $2
+      AND ura.branch_id IS NULL
+      AND ura.user_id = $3
+      AND ura.role_id = r.id
+  )`
+	tag, err := execQ.Exec(ctx, assignQuery, tenantID, companyID, userID)
+	if err != nil {
+		return false, fmt.Errorf("assign system administrator role: %w", err)
+	}
+	if tx != nil {
+		if err := tx.Commit(ctx); err != nil {
+			return false, fmt.Errorf("commit bootstrap transaction: %w", err)
+		}
+	}
+	return tag.RowsAffected() > 0, nil
+}

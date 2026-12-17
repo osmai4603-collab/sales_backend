@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"github.com/osmai4603-collab/sales_backend/internal/platform/observability"
 )
 
 type ReadinessChecker func(context.Context) error
@@ -41,8 +43,10 @@ func New(cfg Config, checkReady ReadinessChecker, middleware ...func(http.Handle
 	mux.HandleFunc("/readyz", s.readiness)
 	handler := http.Handler(mux)
 	for i := len(middleware) - 1; i >= 0; i-- {
-		handler = wrapExceptHealth(handler, middleware[i])
+		handler = wrapExceptPublic(handler, middleware[i])
 	}
+	// Log every request/response (including public routes) to the terminal.
+	handler = observability.RequestLogger(handler)
 	s.httpServer = &http.Server{
 		Addr:              cfg.Addr,
 		Handler:           handler,
@@ -58,10 +62,11 @@ func (s *Server) HandleFunc(pattern string, handler http.HandlerFunc) {
 	s.mux.HandleFunc(pattern, handler)
 }
 
-func wrapExceptHealth(next http.Handler, middleware func(http.Handler) http.Handler) http.Handler {
+func wrapExceptPublic(next http.Handler, middleware func(http.Handler) http.Handler) http.Handler {
 	protected := middleware(next)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/healthz" || r.URL.Path == "/readyz" {
+		switch r.URL.Path {
+		case "/healthz", "/readyz", "/api/v1/auth/login":
 			next.ServeHTTP(w, r)
 			return
 		}

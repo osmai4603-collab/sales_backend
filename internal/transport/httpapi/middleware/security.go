@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
@@ -136,4 +137,41 @@ func claimStrings(claims jwt.MapClaims, name string) []string {
 		}
 	}
 	return result
+}
+
+func IssueJWT(user security.AuthenticatedUser, key []byte, options JWTOptions, ttl time.Duration) (string, int64, error) {
+	if user.ID == uuid.Nil || user.TenantID == uuid.Nil || user.CompanyID == uuid.Nil {
+		return "", 0, security.ErrInvalidScope
+	}
+	if len(key) == 0 {
+		return "", 0, fmt.Errorf("jwt key is required")
+	}
+	if ttl <= 0 {
+		ttl = 24 * time.Hour
+	}
+	now := time.Now().UTC()
+	expiresAt := now.Add(ttl)
+	claims := jwt.MapClaims{
+		"user_id":    user.ID.String(),
+		"tenant_id":  user.TenantID.String(),
+		"company_id": user.CompanyID.String(),
+		"roles":      user.Roles,
+		"iat":        now.Unix(),
+		"exp":        expiresAt.Unix(),
+	}
+	if user.BranchID != uuid.Nil {
+		claims["branch_id"] = user.BranchID.String()
+	}
+	if iss := strings.TrimSpace(options.Issuer); iss != "" {
+		claims["iss"] = iss
+	}
+	if aud := strings.TrimSpace(options.Audience); aud != "" {
+		claims["aud"] = aud
+	}
+	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
+	signed, err := token.SignedString(key)
+	if err != nil {
+		return "", 0, fmt.Errorf("sign jwt: %w", err)
+	}
+	return signed, int64(ttl.Seconds()), nil
 }

@@ -105,6 +105,10 @@ func main() {
 
 	httpapi.RegisterRoutes(httpServer.HandleFunc, httpapi.RouteDependencies{
 		Authorizer:       authorizer,
+		AuthService:      securitypostgres.NewAuthService(pool.Raw()),
+		IssueToken: func(user security.AuthenticatedUser) (string, int64, error) {
+			return httpmiddleware.IssueJWT(user, []byte(cfg.JWTSecret), httpmiddleware.JWTOptions{Issuer: cfg.JWTIssuer, Audience: cfg.JWTAudience}, cfg.JWTTTL)
+		},
 		UnitOfWork:       pool,
 		MetricsReader:    integration.NewMetricsReader(pool),
 		CustomerFacade:   customerFacade,
